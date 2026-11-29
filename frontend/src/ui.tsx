@@ -1,7 +1,7 @@
 // Small building blocks shared by the screens built with HeroUI.
 
 import { Alert, AlertDialog, Button, Card, Skeleton } from "@heroui/react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export type Tone = "ok" | "warn" | "down";
 
@@ -17,7 +17,9 @@ export function StatCard({ label, value, sub, tone }: { label: string; value: Re
     <Card>
       <Card.Content className="flex flex-col gap-1">
         <span className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{label}</span>
-        <span className={`text-3xl font-bold tabular-nums ${tone ? TONE_TEXT[tone] : "text-[var(--text)]"}`}>{value}</span>
+        <span className={`text-3xl font-bold tabular-nums ${tone ? TONE_TEXT[tone] : "text-[var(--text)]"}`}>
+          {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
+        </span>
         {sub && <span className="text-xs text-[var(--muted)]">{sub}</span>}
       </Card.Content>
     </Card>
@@ -131,4 +133,32 @@ export function ConfirmDialog({
       </AlertDialog.Container>
     </AlertDialog.Backdrop>
   );
+}
+
+/** A number that runs smoothly from its old value to the new one (not on the first render). */
+export function AnimatedNumber({ value, duration = 600 }: { value: number; duration?: number }) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
+
+  useEffect(() => {
+    const start = from.current;
+    from.current = value;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (start === value || reduce || typeof window.requestAnimationFrame !== "function") {
+      setShown(value);
+      return;
+    }
+    let frame = 0;
+    const began = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - began) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setShown(Math.round(start + (value - start) * eased));
+      if (t < 1) frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+  }, [value, duration]);
+
+  return <>{shown}</>;
 }

@@ -1,4 +1,4 @@
-import { Button, Card, Chip, Table, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Button, Card, Chip, Table, toast, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useEffect, useRef, useState, type Key } from "react";
 
 import {
@@ -127,6 +127,7 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
   async function changeStatus(status: NurseStatus) {
     try {
       setNurse(await setMyStatus(status));
+      toast(`Статус: ${STATUS_LABELS[status]}`, { variant: status === "Available" ? "success" : "default", timeout: 2500 });
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Сервер недоступен");
@@ -136,6 +137,10 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
   async function acknowledge(alert: Alert) {
     try {
       await acknowledgeAlert(alert.alert_id);
+      toast.success(`${alert.alert_id} подтверждено`, {
+        description: `${alert.ward_name}${alert.patient_name ? ` · ${alert.patient_name}` : ""}`,
+        timeout: 3000,
+      });
       setError(null);
       setBoard(await getAlerts());
     } catch (err) {
@@ -243,11 +248,15 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
         </div>
         {board && board.open.length === 0 && (
           <Card>
-            <Card.Content className="flex flex-row items-center gap-3 py-6">
-              <span className="flex size-10 items-center justify-center rounded-full bg-[var(--ok-bg)] text-lg font-bold text-[var(--ok)]">
-                ✓
+            <Card.Content className="flex flex-col items-center gap-3 py-10 text-center">
+              <span className="relative flex size-16 items-center justify-center">
+                <span className="absolute inset-0 animate-ping rounded-full bg-[var(--ok-bg)] opacity-60 [animation-duration:2.5s]" />
+                <span className="relative flex size-16 items-center justify-center rounded-full bg-[var(--ok-bg)] text-2xl font-bold text-[var(--ok)]">
+                  ✓
+                </span>
               </span>
-              <span className="text-[var(--muted)]">Активных оповещений нет</span>
+              <strong className="text-lg text-[var(--text)]">Всё спокойно</strong>
+              <span className="text-sm text-[var(--muted)]">Активных оповещений нет</span>
             </Card.Content>
           </Card>
         )}
@@ -324,9 +333,9 @@ function AlertCard({ alert, onAcknowledge }: { alert: Alert; onAcknowledge: () =
 
   return (
     <article
-      className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-l-[6px] border-[var(--border)] p-4 shadow-sm ${
+      className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-l-[6px] border-[var(--border)] p-4 shadow-sm animate-in fade-in slide-in-from-top-3 duration-500 ${
         PRIORITY_CARD[alert.priority]
-      } ${alert.mine ? "" : "opacity-70"}`}
+      } ${alert.priority === "CRITICAL" ? "mb-alarm" : ""} ${alert.mine ? "" : "opacity-70"}`}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -365,6 +374,7 @@ function AlertCard({ alert, onAcknowledge }: { alert: Alert; onAcknowledge: () =
         </p>
       </div>
       <div className="flex items-center gap-4">
+        {escalates && left > 0 && <Countdown left={left} total={ESCALATE_AFTER_S} />}
         <span className="text-xl font-bold tabular-nums text-[var(--text)]" title="Сколько прошло с момента оповещения">
           {formatAge(alert.age_seconds)}
         </span>
@@ -382,5 +392,35 @@ function AlertCard({ alert, onAcknowledge }: { alert: Alert; onAcknowledge: () =
         )}
       </div>
     </article>
+  );
+}
+
+/** Ring that empties as the 30 seconds before escalation run out. */
+function Countdown({ left, total }: { left: number; total: number }) {
+  const r = 15;
+  const length = 2 * Math.PI * r;
+  const share = Math.max(0, Math.min(1, left / total));
+  const colour = left > 15 ? "var(--ok)" : left > 5 ? "var(--warn)" : "var(--down)";
+  return (
+    <span className="relative flex size-10 shrink-0 items-center justify-center" title={`Эскалация через ${left} с`}>
+      <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden="true">
+        <circle cx="18" cy="18" r={r} fill="none" stroke="var(--border)" strokeWidth="3" />
+        <circle
+          cx="18"
+          cy="18"
+          r={r}
+          fill="none"
+          stroke={colour}
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - share)}
+          style={{ transition: "stroke-dashoffset 1s linear, stroke 0.3s" }}
+        />
+      </svg>
+      <span className="text-xs font-bold tabular-nums" style={{ color: colour }}>
+        {left}
+      </span>
+    </span>
   );
 }

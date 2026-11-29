@@ -1,4 +1,4 @@
-import { Button, Drawer, Kbd, Modal } from "@heroui/react";
+import { Button, Drawer, Kbd, Modal, Toast } from "@heroui/react";
 import { useEffect, useState, type ComponentType } from "react";
 
 import AdmissionsPage from "./AdmissionsPage";
@@ -288,6 +288,8 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           </Drawer.Dialog>
         </Drawer.Content>
       </Drawer.Backdrop>
+
+      <Toast.Provider placement="bottom end" />
 
       <CommandPalette
         isOpen={paletteOpen}

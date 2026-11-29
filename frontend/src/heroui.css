@@ -38,6 +38,7 @@
 @import "@heroui/styles/components/surface.css" layer(components);
 @import "@heroui/styles/components/tabs.css" layer(components);
 @import "@heroui/styles/components/tooltip.css" layer(components);
+@import "@heroui/styles/components/toast.css" layer(components);
 @import "@heroui/styles/components/search-field.css" layer(components);
 @import "@heroui/styles/themes/default" layer(theme);
 @import "@heroui/styles/utilities";
@@ -64,5 +65,26 @@
     background-color: revert-layer;
     box-shadow: revert-layer;
     border-radius: revert-layer;
+  }
+}
+
+/* A critical alert breathes with a red glow until someone answers it */
+@keyframes mb-alarm {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(220 38 38 / 0);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgb(220 38 38 / 0.22);
+  }
+}
+
+.mb-alarm {
+  animation: mb-alarm 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mb-alarm {
+    animation: none;
   }
 }
