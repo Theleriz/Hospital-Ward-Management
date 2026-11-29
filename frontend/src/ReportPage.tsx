@@ -12,7 +12,10 @@ import {
   type Priority,
 } from "./api";
 import { ChevronIcon, RefreshIcon } from "./icons";
-import { Notice, ScreenSkeleton, StatCard } from "./ui";
+import { AlertsOverTime, NurseLoad, ResponseTimes } from "./ReportCharts";
+import { formatDuration, Notice, ScreenSkeleton, StatCard } from "./ui";
+
+export { formatDuration };
 
 const REFRESH_MS = 30_000;
 
@@ -83,16 +86,6 @@ const TH = "px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide te
 const TH_NUM = `${TH} text-right`;
 const TD = "px-4 py-3 align-middle";
 const TD_NUM = `${TD} text-right tabular-nums`;
-
-/** "12 с", "5 мин 03 с", "2 ч 05 мин"; "—" when there is nothing to show */
-export function formatDuration(seconds: number | null): string {
-  if (seconds === null) return "—";
-  const s = Math.round(seconds);
-  if (s < 60) return `${s} с`;
-  const minutes = Math.floor(s / 60);
-  if (minutes < 60) return `${minutes} мин ${String(s % 60).padStart(2, "0")} с`;
-  return `${Math.floor(minutes / 60)} ч ${String(minutes % 60).padStart(2, "0")} мин`;
-}
 
 function percent(part: number, whole: number): string {
   return whole ? `${Math.round((part / whole) * 100)}%` : "—";
@@ -176,6 +169,14 @@ export default function ReportPage() {
       ) : (
         <>
           <Summary report={shown} />
+          <div className="grid gap-5 xl:grid-cols-2">
+            <ReportCard title="Оповещения по времени" aside={<ChartNote>{shown.hours <= 24 ? "по часам" : "по дням"}</ChartNote>}>
+              <AlertsOverTime report={shown} />
+            </ReportCard>
+            <ReportCard title="Время реакции" aside={<ChartNote>точка — подтверждённое оповещение</ChartNote>}>
+              <ResponseTimes report={shown} />
+            </ReportCard>
+          </div>
           <div className="grid gap-5 2xl:grid-cols-[2fr_3fr]">
             <ByPriority report={shown} />
             <ByNurse report={shown} />
@@ -243,6 +244,10 @@ function ReportCard({ title, aside, children }: { title: string; aside?: ReactNo
   );
 }
 
+function ChartNote({ children }: { children: ReactNode }) {
+  return <span className="text-sm text-[var(--muted)]">{children}</span>;
+}
+
 function TableFrame({ children }: { children: ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
@@ -292,6 +297,8 @@ function ByNurse({ report }: { report: AlertReport }) {
       {report.by_nurse.length === 0 ? (
         <p className="m-0 py-4 text-center text-[var(--muted)]">За период оповещений не было</p>
       ) : (
+        <>
+        <NurseLoad report={report} />
         <TableFrame>
           <thead className="bg-[var(--surface-2)]">
             <tr>
@@ -331,6 +338,7 @@ function ByNurse({ report }: { report: AlertReport }) {
             ))}
           </tbody>
         </TableFrame>
+        </>
       )}
       <p className="m-0 text-xs text-[var(--muted)]">
         «Ушло» — не подтверждены за 30 с и переданы другой медсестре; «Пришло» — получены эскалацией.

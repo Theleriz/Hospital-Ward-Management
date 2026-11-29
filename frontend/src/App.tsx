@@ -1,5 +1,5 @@
 import { Button, Drawer, Kbd, Modal, Toast } from "@heroui/react";
-import { useEffect, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 
 import AdmissionsPage from "./AdmissionsPage";
 import AssignmentsPage from "./AssignmentsPage";
@@ -31,11 +31,14 @@ import {
 } from "./icons";
 import LoginScreen from "./LoginScreen";
 import NursePost from "./NursePost";
-import ReportPage from "./ReportPage";
 import SimulatorPage from "./SimulatorPage";
 import StaffReviewPage from "./StaffReviewPage";
 import { useTheme } from "./theme";
+import { ScreenSkeleton } from "./ui";
 import WardBoard from "./WardBoard";
+
+// The report carries the chart library: load it only when the head nurse opens the report
+const ReportPage = lazy(() => import("./ReportPage"));
 
 type Session = { kind: "checking" } | { kind: "anonymous" } | { kind: "signed-in"; user: User };
 
@@ -322,7 +325,11 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         <div key={page} className="animate-in fade-in slide-in-from-bottom-2 duration-300">
           {page === "admissions" && <AdmissionsPage />}
           {page === "post" && <NursePost headNurse={user.role === "HeadNurse"} />}
-          {page === "report" && <ReportPage />}
+          {page === "report" && (
+            <Suspense fallback={<ScreenSkeleton stats={4} cards={2} />}>
+              <ReportPage />
+            </Suspense>
+          )}
           {page === "assignments" && <AssignmentsPage />}
           {page === "badges" && <BadgesPage />}
           {page === "wards" && <WardBoard />}

@@ -162,3 +162,13 @@ export function AnimatedNumber({ value, duration = 600 }: { value: number; durat
 
   return <>{shown}</>;
 }
+
+/** "12 с", "5 мин 03 с", "2 ч 05 мин"; "—" when there is nothing to show */
+export function formatDuration(seconds: number | null): string {
+  if (seconds === null) return "—";
+  const s = Math.round(seconds);
+  if (s < 60) return `${s} с`;
+  const minutes = Math.floor(s / 60);
+  if (minutes < 60) return `${minutes} мин ${String(s % 60).padStart(2, "0")} с`;
+  return `${Math.floor(minutes / 60)} ч ${String(minutes % 60).padStart(2, "0")} мин`;
+}
