@@ -6,11 +6,9 @@ import AssignmentsPage from "./AssignmentsPage";
 import BadgesPage from "./BadgesPage";
 import {
   getCurrentUser,
-  getHealth,
   logout,
   ROLE_LABELS,
   UNAUTHORIZED_EVENT,
-  type Health,
   type Role,
   type User,
 } from "./api";
@@ -24,6 +22,7 @@ import {
   MoonIcon,
   PostIcon,
   ReportIcon,
+  ReviewsIcon,
   SearchIcon,
   SimulatorIcon,
   SunIcon,
@@ -47,6 +46,8 @@ type Page = "admissions" | "post" | "report" | "assignments" | "badges" | "wards
 type PageInfo = {
   label: string;
   icon: ComponentType<{ size?: number }>;
+  // Gradient of the section's icon tile and the icon's colour while it is not open
+  tint: { tile: string; icon: string };
   description: (role: Role) => string;
 };
 
@@ -54,11 +55,13 @@ const PAGE_INFO: Record<Page, PageInfo> = {
   admissions: {
     label: "Приёмное отделение",
     icon: AdmissionsIcon,
+    tint: { tile: "from-sky-400 to-blue-600", icon: "text-sky-300" },
     description: () => "Регистрация, госпитализация, перевод и выписка пациентов",
   },
   post: {
     label: "Пост медсестры",
     icon: PostIcon,
+    tint: { tile: "from-rose-400 to-red-600", icon: "text-rose-300" },
     description: (role) =>
       role === "HeadNurse"
         ? "Все оповещения отделения в реальном времени"
@@ -67,31 +70,37 @@ const PAGE_INFO: Record<Page, PageInfo> = {
   report: {
     label: "Отчёт старшей медсестры",
     icon: ReportIcon,
+    tint: { tile: "from-violet-400 to-purple-600", icon: "text-violet-300" },
     description: () => "Время реакции, эскалации и история оповещений отделения",
   },
   assignments: {
     label: "Назначения",
     icon: AssignmentsIcon,
+    tint: { tile: "from-amber-300 to-orange-500", icon: "text-amber-300" },
     description: () => "Кто работает в каких палатах: основная и дополнительные медсёстры",
   },
   badges: {
     label: "Бейджи",
     icon: BadgeIcon,
+    tint: { tile: "from-teal-300 to-emerald-600", icon: "text-teal-300" },
     description: () => "Печать бейджей со штрих-кодом и перевыпуск утерянных",
   },
   wards: {
     label: "Палаты",
     icon: WardsIcon,
+    tint: { tile: "from-lime-300 to-green-600", icon: "text-lime-300" },
     description: () => "Занятость коечного фонда, без данных пациентов",
   },
   simulator: {
     label: "Симулятор устройств",
     icon: SimulatorIcon,
+    tint: { tile: "from-fuchsia-400 to-pink-600", icon: "text-fuchsia-300" },
     description: () => "Демонстрационная замена мониторов пациента и кнопок вызова",
   },
   reviews: {
     label: "На проверку",
-    icon: AdmissionsIcon,
+    icon: ReviewsIcon,
+    tint: { tile: "from-cyan-300 to-sky-600", icon: "text-cyan-300" },
     description: () => "Заявки персонала по пациентам, требующим проверки",
   },
 };
@@ -237,7 +246,6 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       <NavList pages={pages} current={page} onSelect={go} />
 
       <div className="mt-auto flex flex-col gap-3">
-        <SystemStatus />
         {userCard}
       </div>
     </>
@@ -307,7 +315,9 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       <main className="relative z-10 min-w-0 flex-1 px-5 py-6 print:bg-white print:p-0 lg:px-10 lg:py-8">
         <header className="no-print mb-6 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
-            <span className="hidden size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[var(--brand)] to-sky-600 text-white shadow-lg shadow-teal-900/20 sm:flex">
+            <span
+              className={`hidden size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${info.tint.tile} text-white shadow-lg shadow-black/20 ring-1 ring-white/20 sm:flex`}
+            >
               <PageIcon size={24} />
             </span>
             <div className="flex flex-col gap-0.5">
@@ -348,7 +358,7 @@ function NavList({ pages, current, onSelect }: { pages: Page[]; current: Page; o
         Разделы
       </span>
       {pages.map((p) => {
-        const { label, icon: NavIcon } = PAGE_INFO[p];
+        const { label, icon: NavIcon, tint } = PAGE_INFO[p];
         const active = p === current;
         return (
           <button
@@ -369,8 +379,14 @@ function NavList({ pages, current, onSelect }: { pages: Page[]; current: Page; o
                 className="absolute inset-y-2 left-0 w-1 rounded-full bg-[var(--brand)] shadow-[0_0_12px] shadow-teal-400/70"
               />
             )}
-            <span className={active ? "text-[#5fd3c9]" : "text-[var(--sidebar-muted)] group-hover:text-[#5fd3c9]"}>
-              <NavIcon />
+            <span
+              className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition-all duration-300 ${
+                active
+                  ? `bg-gradient-to-br ${tint.tile} text-white shadow-lg shadow-black/30 ring-1 ring-white/25`
+                  : `bg-white/5 ${tint.icon} group-hover:scale-110 group-hover:bg-white/10`
+              }`}
+            >
+              <NavIcon size={16} />
             </span>
             <span>{label}</span>
           </button>
@@ -536,40 +552,3 @@ function Clock() {
   );
 }
 
-type HealthState = { kind: "loading" } | { kind: "loaded"; health: Health } | { kind: "failed" };
-
-function SystemStatus() {
-  const [state, setState] = useState<HealthState>({ kind: "loading" });
-
-  useEffect(() => {
-    let cancelled = false;
-    const check = () =>
-      getHealth()
-        .then((health) => !cancelled && setState({ kind: "loaded", health }))
-        .catch(() => !cancelled && setState({ kind: "failed" }));
-    void check();
-    const timer = window.setInterval(check, 30_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, []);
-
-  const backend = state.kind === "loaded";
-  const database = state.kind === "loaded" && state.health.database === "ok";
-  const word = (ok: boolean) => (state.kind === "loading" ? "проверка…" : ok ? "работает" : "недоступна");
-  const dot = (ok: boolean) =>
-    "size-2 rounded-full " +
-    (state.kind === "loading" ? "bg-[var(--sidebar-muted)]" : ok ? "bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400/60" : "bg-red-500");
-
-  return (
-    <div className="flex flex-col gap-1.5 px-3 text-xs text-[var(--sidebar-muted)]" aria-live="polite">
-      <span className="flex items-center gap-2">
-        <span className={dot(backend)} /> Сервер: {word(backend)}
-      </span>
-      <span className="flex items-center gap-2">
-        <span className={dot(database)} /> База данных: {word(database)}
-      </span>
-    </div>
-  );
-}
