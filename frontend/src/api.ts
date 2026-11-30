@@ -204,6 +204,8 @@ export type Alert = {
   escalated_at: string | null;
   acknowledged_at: string | null;
   age_seconds: number;
+  // How many times the device sent this signal while the alert was open (1 = once)
+  repeat_count: number;
   mine: boolean;
   can_acknowledge: boolean;
 };
@@ -255,7 +257,14 @@ export function getSimulatorWards(): Promise<SimulatorWard[]> {
   return request("/api/simulator/wards");
 }
 
-export function raiseAlert(alert: DeviceAlert): Promise<{ alert_id: string; assigned_nurse_id: string | null }> {
+export type RaisedAlert = {
+  alert_id: string;
+  assigned_nurse_id: string | null;
+  // More than 1: the same signal again, the open alert was counted instead of a new one
+  repeat_count: number;
+};
+
+export function raiseAlert(alert: DeviceAlert): Promise<RaisedAlert> {
   return request("/api/simulator/alerts", { method: "POST", body: JSON.stringify(alert) });
 }
 
@@ -422,7 +431,7 @@ export function raiseNews2Alert(input: {
   ward_id: number;
   patient_id: number | null;
   vitals: News2VitalSigns;
-}): Promise<{ alert_id: string; assigned_nurse_id: string | null; assessment: News2Assessment }> {
+}): Promise<RaisedAlert & { assessment: News2Assessment }> {
   return request("/api/simulator/alerts/from-vitals", { method: "POST", body: JSON.stringify(input) });
 }
 
@@ -569,6 +578,22 @@ export function addWardNurse(wardId: number, nurseId: string, reason: string | n
 export function removeWardNurse(wardId: number, nurseId: string, reason: string | null): Promise<void> {
   const query = reason ? `?reason=${encodeURIComponent(reason)}` : "";
   return request(`/api/assignments/${wardId}/nurses/${encodeURIComponent(nurseId)}${query}`, { method: "DELETE" });
+}
+
+export type HandoverResult = {
+  came_on: NurseOption[];
+  went_off: NurseOption[];
+  wards_changed: number;
+  alerts_moved: number;
+  board: AssignmentBoard;
+};
+
+/** Shift handover in one action: the named nurses take every ward and the waiting alerts. */
+export function handOverShift(incoming: string[], reason: string | null): Promise<HandoverResult> {
+  return request("/api/assignments/handover", {
+    method: "POST",
+    body: JSON.stringify({ incoming, reason }),
+  });
 }
 
 export function getAssignmentLog(wardId: number | null, limit = 50): Promise<AssignmentLogEntry[]> {

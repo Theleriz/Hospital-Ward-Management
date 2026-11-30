@@ -40,11 +40,11 @@ def remove(ward_id: int, nurse_id: str) -> None:
     )
 
 
-def raise_alert(client, ward_id: int) -> dict:
+def raise_alert(client, ward_id: int, priority: str = "HIGH") -> dict:
     """A new alert from the device simulator; the backend picks the ward's nurse."""
     login(client, NURSE)
     response = client.post("/api/simulator/alerts", json={
-        "ward_id": ward_id, "source": "CALL_BUTTON", "priority": "HIGH"})
+        "ward_id": ward_id, "source": "CALL_BUTTON", "priority": priority})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -106,7 +106,8 @@ def test_existing_alert_stays_with_the_old_primary(client):
 def test_alert_raised_before_the_change_stays_and_one_after_goes_to_the_new_nurse(client):
     before = raise_alert(client, 101)["alert_id"]
     assign(101, "NURSE-03", primary=True)
-    after = raise_alert(client, 101)["alert_id"]
+    # Another signal: the same one again would only count the open alert (decisions.md record 17)
+    after = raise_alert(client, 101, priority="CRITICAL")["alert_id"]
 
     assert assigned_nurse(client, before) == "NURSE-01"
     assert assigned_nurse(client, after) == "NURSE-03"

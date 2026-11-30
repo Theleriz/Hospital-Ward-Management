@@ -90,7 +90,10 @@ export default function SimulatorPage() {
       });
       setNotice({
         kind: "ok",
-        text: `${raised.alert_id} создано, назначено: ${raised.assigned_nurse_id ?? "никому — в палате нет медсестры на смене"}`,
+        text:
+          raised.repeat_count > 1
+            ? `Тот же сигнал ещё раз: новое оповещение не создано, ${raised.alert_id} повторилось ×${raised.repeat_count}`
+            : `${raised.alert_id} создано, назначено: ${raised.assigned_nurse_id ?? "никому — в палате нет медсестры на смене"}`,
       });
     } catch (err) {
       setNotice({ kind: "error", text: err instanceof ApiError ? err.message : "Сервер недоступен" });

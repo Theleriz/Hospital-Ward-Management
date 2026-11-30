@@ -124,12 +124,16 @@
 | `EscalatedAt` | `TIMESTAMPTZ` | — | Дата и время эскалации оповещения |
 | `AcknowledgedAt` | `TIMESTAMPTZ` | — | Дата и время подтверждения оповещения |
 | `UpdatedAt` | `TIMESTAMPTZ` | `NOT NULL`, `DEFAULT CURRENT_TIMESTAMP` | Дата и время последнего обновления записи |
+| `RepeatCount` | `INT` | `NOT NULL`, `DEFAULT 1`, `CHECK (RepeatCount >= 1)` | Сколько раз пришёл этот сигнал, пока оповещение открыто (1 — один раз; decisions.md, запись 17) |
+| `LastRepeatAt` | `TIMESTAMPTZ` | | Когда сигнал пришёл последний раз; `NULL`, если не повторялся |
 
 **Правила и ограничения таблицы `WardAlert`:**
 * **`CK_WardAlert_Acknowledged`:** статус `'ACKNOWLEDGED'` устанавливается тогда и только тогда, когда заполнены оба поля `AcknowledgedByNurseID` и `AcknowledgedAt`.
 * **`CK_WardAlert_Escalated`:** поля `EscalatedToNurseID` и `EscalatedAt` заполняются только совместно; при статусе `'ESCALATED'` наличие медсестры эскалации обязательно.
 * **`CK_WardAlert_NoLowEscalation`:** оповещения с приоритетом `'LOW'` не подлежат эскалации (`EscalatedToNurseID` должно оставаться `NULL`).
-* **`CK_WardAlert_Timeline`:** временные метки эскалации (`EscalatedAt`) и подтверждения (`AcknowledgedAt`) не могут быть раньше времени создания оповещения (`CreatedAt`).
+* **`CK_WardAlert_Timeline`:** временные метки эскалации (`EscalatedAt`), подтверждения (`AcknowledgedAt`) и последнего повтора (`LastRepeatAt`) не могут быть раньше времени создания оповещения (`CreatedAt`).
+* **`CK_WardAlert_RepeatCount`, `CK_WardAlert_Repeat`:** счётчик повторов не меньше 1; время повтора заполнено тогда и только тогда, когда счётчик больше 1.
+* **Повторный сигнал:** `sp_RaiseAlert` не создаёт новое оповещение на тот же сигнал (палата, пациент, источник, приоритет), пока оповещение открыто и с последнего сигнала прошло не больше 2 минут: увеличивает `RepeatCount` (decisions.md, запись 17).
 * **Генерация ID и целостность связей:** значение `AlertID` по умолчанию формируется как `'ALT-'` + следующий номер из последовательности `WardAlert_AlertNo_seq` (начиная с `1001`); все внешние ключи таблицы используют `ON DELETE RESTRICT`.
 * **`IX_WardAlert_Status_Created`:** составной индекс по `(Status, CreatedAt)` для быстрого поиска просроченных неподтверждённых оповещений.
 

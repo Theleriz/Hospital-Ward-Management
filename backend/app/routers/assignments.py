@@ -6,10 +6,15 @@ off only by naming another one. The backend checks these rules and answers in pl
 words; the procedures re-check them in the database (decisions.md, record 5) and
 write every change to "NurseAssignmentLog". Alerts that already exist keep their
 nurse; new alerts follow the new assignment at once.
+
+Shift handover (POST /handover) changes the whole shift in one action: the named
+nurses come on, every ward gets a primary nurse from them, alerts still waiting for
+a nurse who leaves go to the ward's new primary nurse, everyone else goes off
+(sp_HandOverShift, decisions.md record 18).
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from psycopg import Connection
@@ -243,3 +248,55 @@ def log(
         )
         for r in rows
     ]
+
+
+NurseID = Annotated[str, Field(min_length=1, max_length=20)]
+
+
+class Handover(BaseModel):
+    # The nurses of the incoming shift
+    incoming: list[NurseID] = Field(min_length=1, max_length=50)
+    reason: str | None = Field(default=None, max_length=200)
+
+
+class HandoverResult(BaseModel):
+    came_on: list[NurseOption]
+    went_off: list[NurseOption]
+    wards_changed: int
+    alerts_moved: int
+    board: AssignmentBoard
+
+
+@router.post("/handover")
+def handover(
+    body: Handover,
+    user: User = Depends(head_nurse_user),
+    conn: Connection = Depends(head_nurse_db),
+) -> HandoverResult:
+    """Shift handover in one action: the incoming shift takes every ward and the waiting alerts."""
+    incoming = list(dict.fromkeys(body.incoming))  # a nurse named twice counts once
+    nurses = {r[0]: NurseOption(nurse_id=r[0], full_name=r[1], role=r[2], status=r[3])
+              for r in conn.execute(NURSES_SQL).fetchall()}
+    unknown = [nurse_id for nurse_id in incoming if nurse_id not in nurses]
+    if unknown:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Медсестра {unknown[0]} не найдена")
+
+    # Everyone on shift who is not in the new shift leaves; the head nurse doing it stays
+    went_off = [n for n in nurses.values()
+                if n.status != "OffShift" and n.nurse_id not in incoming and n.nurse_id != user.account_id]
+
+    with database_rules():
+        wards_changed, alerts_moved = conn.execute(
+            "CALL sp_HandOverShift(%s::VARCHAR[], %s, %s, NULL, NULL)",
+            (incoming, user.account_id, body.reason or "Пересменка"),
+        ).fetchone()
+
+    after = board(conn)
+    on_shift = {n.nurse_id: n for n in after.nurses}
+    return HandoverResult(
+        came_on=[on_shift[nurse_id] for nurse_id in incoming],
+        went_off=[on_shift[n.nurse_id] for n in went_off],
+        wards_changed=wards_changed,
+        alerts_moved=alerts_moved,
+        board=after,
+    )

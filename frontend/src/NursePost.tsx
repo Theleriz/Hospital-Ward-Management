@@ -343,6 +343,18 @@ function AlertCard({ alert, onAcknowledge }: { alert: Alert; onAcknowledge: () =
             {PRIORITY_LABELS[alert.priority]}
           </Chip>
           <strong className="text-base text-[var(--text)]">{alert.description ?? "Оповещение"}</strong>
+          {alert.repeat_count > 1 && (
+            <Chip
+              size="sm"
+              variant="soft"
+              color="danger"
+              className="font-bold tabular-nums"
+              aria-label={`Сигнал повторился ${alert.repeat_count} раза`}
+              title="Устройство прислало тот же сигнал ещё раз; новое оповещение не создавалось"
+            >
+              ×{alert.repeat_count}
+            </Chip>
+          )}
           {alert.status === "ESCALATED" && (
             <Chip size="sm" variant="soft" color="warning">
               Эскалировано

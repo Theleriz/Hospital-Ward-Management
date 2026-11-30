@@ -161,8 +161,10 @@ export default function News2Simulator({ wards, onBusyChange }: {
       if (revision.current !== currentRevision) return;
       setAssessment(null);
       assessedRevision.current = -1;
-      setNotice(`${raised.alert_id} создано; приоритет ${raised.assessment.priority}; назначено: `
-        + `${raised.assigned_nurse_id ?? "никому — нет медсестры палаты на смене"}`);
+      setNotice(raised.repeat_count > 1
+        ? `Тот же сигнал ещё раз: ${raised.alert_id} повторилось ×${raised.repeat_count}, новое оповещение не создано`
+        : `${raised.alert_id} создано; приоритет ${raised.assessment.priority}; назначено: `
+          + `${raised.assigned_nurse_id ?? "никому — нет медсестры палаты на смене"}`);
     } catch (err) {
       if (revision.current === currentRevision) setError(errorText(err));
     } finally {

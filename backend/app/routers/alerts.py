@@ -42,6 +42,8 @@ class Alert(BaseModel):
     escalated_at: datetime | None
     acknowledged_at: datetime | None
     age_seconds: int
+    # How many times the device sent this signal while the alert was open (1 = once)
+    repeat_count: int
     # Filled for the signed-in nurse
     mine: bool
     can_acknowledge: bool
@@ -83,7 +85,8 @@ ALERT_SQL = """
                    WHERE x."NurseID" = %(me)s AND x."WardID" = a."WardID") AS "InMyWard",
            EXISTS (SELECT 1 FROM "AlertEvent" e
                    WHERE e."AlertID" = a."AlertID" AND e."EventType" = 'ESCALATED'
-                     AND e."NurseID" = %(me)s) AS "CalledMe"
+                     AND e."NurseID" = %(me)s) AS "CalledMe",
+           a."RepeatCount"
     FROM "WardAlert" a
     JOIN "Ward" w ON w."WardID" = a."WardID"
     LEFT JOIN "Patient" p ON p."PatientID" = a."PatientID"
@@ -119,6 +122,7 @@ def alert_from_row(row, me: str, on_shift: bool) -> Alert:
         escalated_to_id=row[10], escalated_to_name=row[11],
         acknowledged_by_id=row[12], acknowledged_by_name=row[13],
         created_at=row[14], escalated_at=row[15], acknowledged_at=row[16], age_seconds=row[17],
+        repeat_count=row[20],
         mine=mine,
         # Same rule as sp_AcknowledgeAlert
         can_acknowledge=row[7] != "ACKNOWLEDGED" and on_shift and mine,
