@@ -1,6 +1,6 @@
 # Data Dictionary — Hospital Ward Management System (Team MedBase)
 
-Полное описание структуры базы данных PostgreSQL 17 (схема v2).
+Словарь базы PostgreSQL 17 после установки схемы и миграций, по снимку `main` `fb7ab10`.
 
 ---
 
@@ -13,7 +13,7 @@
 | `PatientID` | `SERIAL` | `PRIMARY KEY` | Уникальный идентификатор пациента (автоинкремент) |
 | `FullName` | `VARCHAR(100)` | `NOT NULL` | Полное имя пациента |
 | `DOB` | `DATE` | `NOT NULL` | Дата рождения пациента |
-| `Phone` | `VARCHAR(20)` | `UNIQUE` | Контактный номер телефона (уникальный) |
+| `Phone` | `VARCHAR(20)` | `UNIQUE` | Контактный номер (уникальный при наличии). Столбец допускает NULL, но текущая форма и API регистрации требуют телефон для поиска карточки. |
 | `Gender` | `VARCHAR(10)` | — | Пол пациента |
 
 ---
@@ -28,7 +28,7 @@
 | `WardName` | `VARCHAR(50)` | `NOT NULL` | Название или номер палаты |
 | `FloorNum` | `INT` | `NOT NULL` | Номер этажа |
 | `Capacity` | `INT` | `NOT NULL`, `CHECK ("Capacity" > 0)` | Вместимость палаты (количество коек, строго больше 0) |
-| `WardType` | `VARCHAR(50)` | `NOT NULL`, `CK_Ward_ValidType` | Профиль палаты: `'Intensive Care'`, `'General Medicine'`, `'Surgery'`, `'Emergency'` |
+| `WardType` | `VARCHAR(50)` | `NOT NULL`, `CK_Ward_ValidType` | Профиль палаты: `'Intensive Care'`, `'General Medicine'`, `'Surgery'`, `'Emergency'`, `'Paediatrics'`, `'Neonatal'`, `'Maternity'`, `'Obstetrics'` после миграции PEWS |
 
 ---
 
@@ -61,7 +61,7 @@
 | :--- | :--- | :--- | :--- |
 | `NurseID` | `VARCHAR(20)` | `PRIMARY KEY` | Уникальный табельный идентификатор медсестры |
 | `FullName` | `VARCHAR(100)` | `NOT NULL` | Полное имя медсестры |
-| `BadgeID` | `VARCHAR(32)` | `NOT NULL`, `UNIQUE` | Уникальный идентификатор RFID-бейджа |
+| `BadgeID` | `VARCHAR(32)` | `NOT NULL`, `UNIQUE` | Уникальный номер бейджа |
 | `PinHash` | `TEXT` | `NOT NULL`, `CK_Nurse_PinIsBcrypt` | `bcrypt`-хэш PIN-кода (формат `^\$2[aby]\$\d{2}\$.{53}$`, хранение открытого PIN запрещено) |
 | `Role` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'Nurse'`, `CHECK ("Role" IN ('Nurse', 'HeadNurse'))` | Роль в отделении: `'Nurse'` (палатная медсестра) или `'HeadNurse'` (старшая медсестра) |
 | `Status` | `VARCHAR(20)` | `NOT NULL`, `DEFAULT 'OffShift'`, `CHECK ("Status" IN ('Available', 'Busy', 'OffShift'))` | Текущий статус смены: `'Available'`, `'Busy'` или `'OffShift'` |
@@ -82,21 +82,21 @@
 | `IsPrimary` | `BOOLEAN` | `NOT NULL`, `DEFAULT FALSE` | Признак основной медсестры палаты (получает оповещения первой) |
 
 **Правила и индексы таблицы `NurseAssignment`:**
-* **`UX_NurseAssignment_OnePrimaryPerWard`:** частичный уникальный индекс по `WardID` (`WHERE "IsPrimary"`), гарантирующий не более одной основной медсестры на палату.
+* **`UX_NurseAssignment_OnePrimaryPerWard`:** частичный уникальный индекс по `WardID` (`WHERE "IsPrimary"`), гарантирующий не более одной основной медсестры на палату. Отдельный триггер запрещает снятие или понижение основной без замены. Это не означает, что каждая вновь созданная палата уже имеет назначение.
 
 ---
 
 ## 6. Таблица `StaffAccount` (Учётные записи прочего персонала)
 
-Хранит учётные записи сотрудников отделения, не являющихся медсёстрами (сотрудники приёмного отделения и прочий персонал).
+Хранит учётные записи сотрудников отделения, не являющихся медсёстрами (сотрудники приёмного отделения, врачи и прочий персонал).
 
 | Столбец | Тип данных | Ограничения (Constraints) | Описание |
 | :--- | :--- | :--- | :--- |
 | `AccountID` | `VARCHAR(20)` | `PRIMARY KEY` | Уникальный идентификатор учётной записи сотрудника |
 | `FullName` | `VARCHAR(100)` | `NOT NULL` | Полное имя сотрудника |
-| `BadgeID` | `VARCHAR(32)` | `NOT NULL`, `UNIQUE` | Уникальный идентификатор RFID-бейджа |
+| `BadgeID` | `VARCHAR(32)` | `NOT NULL`, `UNIQUE` | Уникальный номер бейджа |
 | `PinHash` | `TEXT` | `NOT NULL`, `CK_StaffAccount_PinIsBcrypt` | `bcrypt`-хэш PIN-кода (формат `^\$2[aby]\$\d{2}\$.{53}$`) |
-| `Role` | `VARCHAR(20)` | `NOT NULL`, `CHECK ("Role" IN ('Admissions', 'PublicStaff'))` | Роль доступа: `'Admissions'` (приёмное отделение) или `'PublicStaff'` (прочий персонал) |
+| `Role` | `VARCHAR(20)` | `NOT NULL`, `CHECK ("Role" IN ('Admissions', 'PublicStaff', 'Doctor'))` | Роль доступа: `Admissions`, `PublicStaff` или `Doctor` |
 | `IsActive` | `BOOLEAN` | `NOT NULL`, `DEFAULT TRUE` | Признак активности учётной записи |
 
 **Правила таблицы `StaffAccount`:**
@@ -195,3 +195,36 @@
 | `ResponseTime` | `INTERVAL` | Время реакции от создания до подтверждения (`AcknowledgedAt - CreatedAt`, согласно FR-29) |
 | `ResponseSeconds` | `NUMERIC(10, 1)` | Время реакции в секундах с точностью до десятых (`NULL`, если ещё не подтверждено) |
 | `WasEscalated` | `BOOLEAN` | Признак того, была ли выполнена эскалация (`EscalatedToNurseID IS NOT NULL`, согласно FR-30) |
+
+---
+
+## 10. Таблицы очереди врачей
+
+**`DoctorPatientAssignment`**: `DoctorAccountID VARCHAR(20)` (FK на `StaffAccount`) и `PatientID INT` (FK на `Patient`) образуют составной первичный ключ; оба FK имеют `ON DELETE CASCADE`. `AssignedAt TIMESTAMPTZ` обязательна и по умолчанию равна текущему времени. Это связь «врач — пациент», не «врач — медсестра». Операционная утилита создаёт назначение явно.
+
+**`StaffReviewRequest`**:
+
+| Поле | Тип и ограничение | Назначение |
+|---|---|---|
+| `RequestID` | `BIGSERIAL`, PK | Номер заявки |
+| `PatientID` | `INT`, NOT NULL, FK на `Patient`, ON DELETE RESTRICT | Пациент |
+| `Reason` | `TEXT`, NOT NULL, после обрезки от 1 до 1000 символов | Причина |
+| `RequestedBy` | `VARCHAR(20)`, NOT NULL | ID отправителя из сессии; не внешний ключ |
+| `CreatedAt` | `TIMESTAMPTZ`, NOT NULL, DEFAULT CURRENT_TIMESTAMP | Время отправки |
+| `Status` | `VARCHAR(20)`, NOT NULL, DEFAULT PENDING | `PENDING` или `REVIEWED` |
+| `ReviewedBy` | `VARCHAR(20)`, FK на `StaffAccount`, ON DELETE RESTRICT | ID врача, завершившего проверку |
+| `ReviewedAt` | `TIMESTAMPTZ` | Время проверки |
+
+Для `PENDING` оба поля проверки пусты; для `REVIEWED` оба обязательны. Частичный уникальный индекс разрешает одну открытую заявку на пациента. Врач работает через фильтрующие функции БД, а не прямое чтение таблиц. Создание заявки не записывает событие в `WardAlert`.
+
+## 11. Служебные журналы и вход
+
+| Таблица | Поля | Правило |
+|---|---|---|
+| `NurseAssignmentLog` | `LogID BIGSERIAL` (PK), `WardID`, `NurseID`, `PreviousPrimaryNurseID`, `Action`, `ChangedByNurseID`, `Reason`, `ChangedAt TIMESTAMPTZ` | Записи только добавляются; ручное действие требует автора, автоматическое переназначение может не иметь автора. |
+| `LoginThrottle` | `BadgeID VARCHAR(32)` (PK), `Failures INTEGER`, `LockedUntil TIMESTAMPTZ`, `UpdatedAt TIMESTAMPTZ` | Ограничение попыток переживает рестарт backend; PIN и хеши здесь не хранятся. |
+| `RetiredBadge` | `BadgeID VARCHAR(32)` (PK), `PersonID VARCHAR(20)`, `RetiredAt TIMESTAMP`, `RetiredBy VARCHAR(20)` | Сохраняет историю выведенных из обращения номеров. Перевыпущенный старый номер не используется для входа. |
+
+Проверки очереди и детской палаты в интерфейсе описаны в [отчёте по фронтенду](testing/frontend-test-report.md). Права и ограничения БД подтверждаются отдельно SQL- и backend-тестами.
+
+Источники: [схема](../db/01_schema.sql), [миграция PEWS](../db/migrations/20261125_pews_pediatric_ward_types.sql), [миграция заявок](../db/migrations/20261124_staff_review_requests.sql), [защита входа](../db/06_login_security.sql), [бейджи](../db/07_badges.sql).

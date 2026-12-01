@@ -1,4 +1,3 @@
-
 # Hospital Ward Management System
 ## Software Requirements Specification (SRS)
 
@@ -6,8 +5,9 @@
 **Team:** Team MedBase  
 **Task:** T-03 — Functional and Non-Functional Requirements  
 **Responsible:** Bauyrzhanuly Kuanyshbek  
-**Status:** Requirements baseline for MVP  
-**Version:** 1.0
+**Status:** Proposed final revision, for team review<br>
+**Version:** 1.1 draft<br>
+**Code baseline reviewed:** `fb7ab10` (after PR #44)
 
 ---
 
@@ -22,7 +22,7 @@ The system supports two main processes:
 
 The purpose is to prevent incorrect patient admissions, improve alert handling, and provide reliable information to authorized hospital staff.
 
-The Minimum Viable Product (MVP) covers eight use cases (UC-1 to UC-8).
+The original MVP use cases (UC-1 to UC-8) retain their identifiers. UC-9 to UC-13 describe implemented extensions for team review. The simulator is educational: scores do not establish a diagnosis and must not be used for real patient care.
 
 ### 1.1 Included in the MVP
 
@@ -33,6 +33,9 @@ The Minimum Viable Product (MVP) covers eight use cases (UC-1 to UC-8).
 - Alert acknowledgement and escalation.
 - Alert event logging and response-time reporting.
 - Role-based access control.
+- Educational NEWS2, inpatient PEWS, and maternal MEWS modes.
+- Requests for staff review, with access restricted to explicitly assigned doctors.
+- Nurse-to-ward assignments, badge printing and reissue, and a corridor occupancy display.
 - A web interface connected to a PostgreSQL database.
 
 ### 1.2 Excluded from the MVP
@@ -47,7 +50,7 @@ The Minimum Viable Product (MVP) covers eight use cases (UC-1 to UC-8).
 - HL7/FHIR integrations.
 - Production firewall and backup infrastructure.
 
-Real medical devices are replaced by a simulator. Badge IDs are entered through the web interface.
+Real medical devices are replaced by a simulator. Staff may enter a badge ID or use the supported barcode scan. No separate clinical neonatal scoring mode is included.
 
 ---
 
@@ -55,11 +58,12 @@ Real medical devices are replaced by a simulator. Badge IDs are entered through 
 
 | Role | Responsibility |
 |---|---|
-| Admissions staff / Doctor | Register, admit, transfer, and discharge patients. |
-| Ward nurse | View assigned alerts, acknowledge them, and update availability status. |
-| Head nurse | Review alert history, response times, and escalations. |
+| Admissions staff (`Admissions`) | Register, admit, transfer, and discharge patients. |
+| Doctor (`Doctor`) | View and mark reviewed requests for explicitly assigned patients. This role does not grant admission access. |
+| Ward nurse (`Nurse`) | View and acknowledge routed alerts, change availability, use the simulator and submit review requests. |
+| Head nurse (`HeadNurse`) | Review alert history and response times, manage ward nurse assignments and badges, and submit review requests. |
 | Other hospital staff | View ward occupancy without patient personal data. |
-| Administrator | Configure wards and staff through seed data in the MVP. |
+| Administrator (operational responsibility, not an application role) | Configure the installation and provision doctor accounts and patient assignments from a trusted administrative environment. |
 
 ---
 
@@ -69,7 +73,9 @@ Each functional requirement describes a specific behavior of the system.
 
 ### UC-1 — Patient Registration and Admission
 
-**FR-01:** The system shall allow authorized admissions staff to register a patient with a required FullName and DOB, and optional Phone and Gender fields.
+**FR-01 (current implementation):** The admissions screen shall collect full name, date of birth, contact phone, and the destination ward. Gender is optional. The system looks up an existing patient card by phone.
+
+**Open scope decision:** The previous baseline called the phone optional. Confirm whether it may be absent or shared by family members and how staff should identify a returning patient in those cases. This draft does not approve a change to the admissions workflow.
 
 **FR-02:** The system shall admit a registered patient to a selected ward only when that ward has available capacity.
 
@@ -127,13 +133,13 @@ Each functional requirement describes a specific behavior of the system.
 
 ### UC-7 — Alert Escalation
 
-**FR-24:** The system shall escalate an unacknowledged HIGH or CRITICAL alert to another Available nurse no earlier than 30 seconds and no later than 35 seconds after alert creation.
+**FR-24:** An unacknowledged HIGH or CRITICAL alert shall become eligible for first escalation 30 seconds after creation and for repeat escalation 30 seconds after the latest escalation. When the worker is enabled and an eligible new recipient exists, the target window is 30–35 seconds from the corresponding event (NFR-02).
 
 **FR-25:** The system shall not automatically escalate LOW-priority alerts.
 
 **FR-26:** The system shall record the escalation recipient and timestamp.
 
-**FR-27:** The system shall prevent escalation to a nurse whose status is Busy or OffShift.
+**FR-27:** Exclude staff who are OffShift and staff already assigned or called for this alert. Prefer a free nurse (same ward, then same floor, then elsewhere), then a free head nurse, then Available staff already handling emergencies, then eligible Busy staff as fallback. Within a candidate group use ward, floor, open-call count and nurse ID as documented in the worker. An acknowledgement stops further escalation; if no candidate remains, no new recipient is recorded.
 
 ### UC-8 — Head Nurse Reporting
 
@@ -145,6 +151,36 @@ Each functional requirement describes a specific behavior of the system.
 
 **FR-31:** The system shall restrict access to detailed alert reports to authorized roles.
 
+### UC-9 – Educational assessments
+
+**FR-32:** In the NEWS2 screen, require selection of a hospitalized patient; switching wards clears the selection. Calculate on the server and invalidate the displayed assessment if the inputs change. Creation of a NEWS2 alert is a separate action and recalculates the assessment on the server. The acute-symptoms override is separate from NEWS2 scoring.
+
+**FR-33:** Offer inpatient PEWS for an active admission in a general paediatric ward (`Paediatrics`). Select the 0–11 months, 1–4 years, 5–12 years, or 13–17 years age band using the date of birth. At age 18 the MedBase PEWS mode is outside scope. Show the newborn label separately for age 0–27 days; the label is absent starting on day 28 and does not change the PEWS scoring rules.
+
+**FR-34:** Offer educational maternal MEWS for an actively admitted patient with explicitly confirmed pregnancy or postpartum status. In postpartum mode collect the delivery timestamp, reject a future delivery time, and use the server-side 48-hour pulse-rule boundary and 28-day scope. Do not infer status from gender or ward.
+
+**FR-35:** Where an assessment returns “review required”, show the reason and no numeric score. Calculating PEWS or maternal MEWS must not create or escalate a ward alert. Sending a review request is an explicit action separate from assessment and from emergency alert creation.
+
+### UC-10 – Staff review
+
+**FR-36:** Allow a Nurse or HeadNurse to submit a review request for an identified patient with a non-blank reason. Preserve at most one pending request per patient.
+
+**FR-37:** Allow a Doctor to list requests and mark a pending one reviewed only for patients with a current explicit assignment. Derive the doctor identity from the authenticated session and enforce the assignment in the database. Unassigned requests remain stored but are not exposed to unrelated doctors.
+
+**FR-38:** On review, store the reviewing account and timestamp. Reject an attempt to close another doctor's request without changing it. Creating or completing a request shall not create or escalate a ward alert.
+
+### UC-11 – Ward nurse assignments
+
+**FR-39:** Allow only the HeadNurse to manage primary and additional nurse assignments. Changing the primary assignment does not reassign existing alerts; new alerts follow the updated routing rules. Keep an assignment change log.
+
+### UC-12 – Badge management
+
+**FR-40:** Allow only the HeadNurse to manage badge reissue. A printed barcode contains the badge identifier, not the PIN. Reissue invalidates the previous identifier for subsequent login.
+
+### UC-13 – Corridor display
+
+**FR-41:** Display ward-level bed availability and alert summaries, without patient identities or clinical data. Permit access only from configured internal networks or recognized screens.
+
 ---
 
 ## 4. Non-Functional Requirements
@@ -152,7 +188,7 @@ Each functional requirement describes a specific behavior of the system.
 | ID | Requirement | Verification Method |
 |---|---|---|
 | NFR-01 | The system shall display a newly created alert on the nurse-station screen within 2 seconds. | End-to-end test measuring the time from simulator alert creation to screen display. |
-| NFR-02 | The system shall escalate an unacknowledged HIGH or CRITICAL alert after 30 seconds, with a testing tolerance of up to 5 additional seconds. | Backend test with an accelerated timer and manual demonstration. |
+| NFR-02 | With the worker running and an eligible recipient available, target first and repeat escalation after 30 seconds, with a testing tolerance of up to 5 additional seconds. | Backend test with an accelerated timer and manual demonstration. |
 | NFR-03 | The system shall prevent other hospital staff from accessing patient personal data. | SQL permission tests and backend tests expecting HTTP 403 for unauthorized access. |
 | NFR-04 | The system shall prevent application roles from updating or deleting existing alert event log entries. | SQL permission tests attempting UPDATE and DELETE operations. |
 | NFR-05 | The complete system shall start using one Docker Compose command on a clean development machine. | Start all services from a clean environment and verify database, backend, and frontend availability. |
@@ -166,13 +202,13 @@ Each functional requirement describes a specific behavior of the system.
 
 **BR-02 — Admission Limit:** A patient must not have more than one active admission.
 
-**BR-03 — Valid Ward Types:** The database shall accept only Intensive Care, General Medicine, Surgery, and Emergency as WardType values in the current MVP.
+**BR-03 — Valid Ward Types:** Accepted WardType values: Intensive Care, General Medicine, Surgery, Emergency, Paediatrics, Neonatal, Maternity, and Obstetrics. A database ward type does not, by itself, enable a matching scoring mode.
 
 **BR-04 — Alert Priority:** The system shall accept only LOW, HIGH, and CRITICAL alert priorities.
 
 **BR-05 — Alert Escalation:** Only unacknowledged HIGH and CRITICAL alerts qualify for automatic escalation after 30 seconds.
 
-**BR-06 — Nurse Availability:** Escalation recipients must have Available status.
+**BR-06 — Nurse Availability:** An on-duty, previously uncalled recipient may be selected; prefer Available staff and use Busy staff only as fallback. Exclude OffShift staff.
 
 **BR-07 — Access Control:** Users shall access only information and operations permitted by their assigned roles.
 
@@ -199,10 +235,11 @@ Each functional requirement describes a specific behavior of the system.
 | Alert | A notification generated by the patient-monitor or call-button simulator. |
 | Alert Priority | The urgency classification LOW, HIGH, or CRITICAL. |
 | Acknowledgement | Confirmation by a nurse that an alert has been received and accepted. |
-| Escalation | Forwarding an unacknowledged alert to another available nurse. |
+| Escalation | Forwarding an unacknowledged alert to another eligible on-duty nurse. |
 | Available | A nurse status indicating eligibility to receive escalated alerts. |
-| Busy | A nurse status indicating that the nurse is unavailable for escalation. |
+| Busy | An on-duty nurse status eligible only as an escalation fallback. |
 | OffShift | A nurse status indicating that the nurse is not currently on duty. |
+| Staff review request | A non-emergency request from a nurse for a doctor with a patient assignment to review an assessment. |
 | Badge ID | A unique staff identifier used during login. |
 | PIN | A numeric authentication secret used with the badge ID. |
 | RBAC | Role-Based Access Control: permissions determined by user roles. |
@@ -225,13 +262,22 @@ Each functional requirement describes a specific behavior of the system.
 | UC-6 | FR-19–FR-23 | BR-07, BR-09, BR-10 | Authentication, access, acknowledgement and nurse-status tests. |
 | UC-7 | FR-24–FR-27 | NFR-02, BR-05, BR-06 | Escalation timing, LOW-priority and unavailable-nurse tests. |
 | UC-8 | FR-28–FR-31 | NFR-04, BR-08 | Response-time, escalation-count, audit-log and access tests. |
+| UC-9 | FR-32–FR-35 | BR-03, BR-04, BR-07 | `test_news2_integration.py`, `test_pews_integration.py`, `test_maternal_mews_integration.py`; browser acceptance: patient selection, newborn label at 27/28 days, prenatal/postpartum form and explicit alert action. |
+| UC-10 | FR-36–FR-38 | BR-07 | `test_staff_reviews.py`; browser acceptance with a nurse, an assigned doctor and another doctor. |
+| UC-11 | FR-39 | BR-07, BR-08 | `test_assignments_api.py`, `test_assignment_alerts.py`, `AssignmentsPage.test.tsx`; verify before/after routing and journal. |
+| UC-12 | FR-40 | BR-07, BR-09 | `test_badges.py`; verify reissue and rejection of the old badge at login. |
+| UC-13 | FR-41 | NFR-03 | `test_board.py`; run the existing Playwright corridor checks and inspect the public response for patient data. |
 
 ---
 
 ## 8. Requirements Verification and Change Control
 
+- [Frontend test report](testing/frontend-test-report.md) records component tests and manual checks for selected UC-1, UC-5–UC-7, UC-9 and UC-10 scenarios. The 11 tests in `FrontendWorkflows.test.tsx` use a mocked API. They complement the browser run and do not replace database verification or final acceptance.
+
 - Each requirement must be verified through a database, backend, integration, or end-to-end test, as appropriate.
-- Acceptance criteria in Given/When/Then format are maintained separately in `docs/acceptance-criteria.md` (T-04).
+- The matrix identifies verification evidence or a proposed acceptance check; it does not certify a fresh pass. Record the commit, environment, result and evidence for each acceptance check in the test report.
+- The analytical deliverable is complete for release when the team agrees on the changed requirements and their identifiers, confirms the remaining scope decisions, and records sign-off against the acceptance criteria.
+- The team plan assigns the separate Given/When/Then acceptance criteria to T-04; the consolidated criteria are not part of this revision.
 - Changes to MVP scope, technology, or major technical decisions must be recorded in `docs/decisions.md`.
 - The requirements document must be updated when approved project behavior changes.
 - Completion of this document does not mean that all requirements have been implemented.
@@ -241,7 +287,7 @@ Each functional requirement describes a specific behavior of the system.
 ## 9. References
 
 - `docs/project-plan.md` — project vision, use cases, scope, responsibilities, and milestones.
-- `docs/decisions.md` — technical decisions 1–7.
+- `docs/decisions.md` — decision log; see the entries on repeat escalation, recipients, and workload.
 - `db/01_schema.sql` — database constraints and validation rules.
 - `db/02_procedures.sql` — database business operations.
 - `db/tests/test_hospital_ward.sql` — database verification tests.
