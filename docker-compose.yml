@@ -25,10 +25,20 @@ services:
     environment:
       # medbase_api: no data access of its own, switches to the user's role per request
       MEDBASE_DATABASE_URL: postgresql://medbase_api:medbase_api@db:5432/hospital_ward
-      # Development value; set a long random secret for any real installation
-      MEDBASE_SESSION_SECRET: dev-only-session-secret-change-me
+      # Public fallback for the local demo. Set a random secret for deployment.
+      MEDBASE_SESSION_SECRET: ${MEDBASE_SESSION_SECRET:-dev-only-session-secret-change-me}
+      MEDBASE_SESSION_HTTPS_ONLY: ${MEDBASE_SESSION_HTTPS_ONLY:-false}
+      MEDBASE_SESSION_MAX_AGE_SECONDS: ${MEDBASE_SESSION_MAX_AGE_SECONDS:-43200}
+      MEDBASE_LOGIN_MAX_FAILURES: ${MEDBASE_LOGIN_MAX_FAILURES:-5}
+      MEDBASE_LOGIN_LOCKOUT_SECONDS: ${MEDBASE_LOGIN_LOCKOUT_SECONDS:-300}
       # DEMO ONLY: true lets the badge alone log in, without the PIN (decisions.md, record 16)
       MEDBASE_DEMO_BADGE_LOGIN: ${MEDBASE_DEMO_BADGE_LOGIN:-false}
+      MEDBASE_SIMULATOR_ENABLED: ${MEDBASE_SIMULATOR_ENABLED:-true}
+      MEDBASE_ESCALATION_ENABLED: ${MEDBASE_ESCALATION_ENABLED:-true}
+      # Preserve explicitly empty lists, e.g. to require a screen token.
+      MEDBASE_BOARD_ALLOWED_NETWORKS: ${MEDBASE_BOARD_ALLOWED_NETWORKS-127.0.0.0/8,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      MEDBASE_BOARD_TRUSTED_PROXIES: ${MEDBASE_BOARD_TRUSTED_PROXIES-127.0.0.0/8,::1/128,172.16.0.0/12}
+      MEDBASE_BOARD_SCREEN_TOKENS: ${MEDBASE_BOARD_SCREEN_TOKENS:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
