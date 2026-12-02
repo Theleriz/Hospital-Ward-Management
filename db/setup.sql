@@ -21,6 +21,8 @@
 \ir migrations/20261125_pews_pediatric_ward_types.sql
 \echo '>> 07_badges.sql'
 \ir 07_badges.sql
+\echo '>> 08_reserve_surcharges.sql'
+\ir 08_reserve_surcharges.sql
 \echo '>> 04_seed.sql'
 \ir 04_seed.sql
 \echo '>> 20261125_add_paediatrics_ward.sql'
