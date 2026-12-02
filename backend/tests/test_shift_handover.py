@@ -1,4 +1,4 @@
-"""Shift handover in one action (decisions.md, record 18): POST /api/assignments/handover.
+"""Shift handover in one action (decisions.md, record 22): POST /api/assignments/handover.
 
 The head nurse names the nurses of the incoming shift. In one transaction
 (sp_HandOverShift):

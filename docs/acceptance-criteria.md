@@ -15,7 +15,7 @@
 
 | Слой | Где | Чем запускается |
 |---|---|---|
-| БД | `db/tests/test_hospital_ward.sql`, разделы 0 — 15 | `scripts/check-db.sh`, CI `db-check` |
+| БД | `db/tests/test_hospital_ward.sql`, разделы 0 — 16 | `scripts/check-db.sh`, CI `db-check` |
 | Backend API | `backend/tests/test_*.py` | `pytest`, CI `backend-tests` |
 | Экраны | `frontend/src/*.test.tsx` | `vitest`, CI `frontend-build` |
 | В браузере | `frontend/e2e/*.spec.ts` | Playwright, CI `system-start` |
@@ -72,13 +72,13 @@
 | AC-5.5 | П | Вызов HIGH или CRITICAL | Появился на посту | Звук и подсветка (FR-18) | ручная проверка на демо, см. test-report §5 |
 | AC-5.6 | П | — | NEWS2 / PEWS / MEWS по показателям пациента | Приоритет считается сервером по таблицам шкал, неполные данные — «нужна проверка» без вызова | `test_news2*.py`, `test_pews*.py`, `test_maternal_mews*.py`, `test_priority_rules.py` |
 
-### Повтор сигнала (decisions.md, запись 17)
+### Повтор сигнала (decisions.md, запись 21)
 
 Одно и то же уведомление не должно появляться на посту 2 — 3 раза: повтор засчитывается открытому вызову.
 
 | ID | Тип | Given | When | Then | Проверка |
 |---|---|---|---|---|---|
-| AC-5.7 | П | Есть открытый вызов из палаты 101 (кнопка вызова, LOW) | Тот же сигнал приходит ещё 2 раза в течение 2 минут | Один вызов, `repeat_count = 3`, одна карточка на посту с отметкой «×3»; API отвечает 200 вместо 201 | `test_same_signal_three_times_is_one_alert_counted_three_times`, `test_post_shows_one_card_with_the_repeat_count`; e2e `alert-repeats.spec.ts`; SQL раздел 14 |
+| AC-5.7 | П | Есть открытый вызов из палаты 101 (кнопка вызова, LOW) | Тот же сигнал приходит ещё 2 раза в течение 2 минут | Один вызов, `repeat_count = 3`, одна карточка на посту с отметкой «×3»; API отвечает 200 вместо 201 | `test_same_signal_three_times_is_one_alert_counted_three_times`, `test_post_shows_one_card_with_the_repeat_count`; e2e `alert-repeats.spec.ts`; SQL раздел 15 |
 | AC-5.8 | П | Повтор пришёл | — | Описание обновилось на последнее, медсестра и журнал событий не меняются, время повтора записано | `test_repeat_takes_the_latest_description`, `test_repeat_does_not_add_steps_to_the_journal`, `test_repeat_records_when_it_came`, `test_repeat_keeps_the_nurse_of_the_open_alert` |
 | AC-5.9 | Н | Другой приоритет, источник, пациент или палата | Сигнал | Это новый вызов, не повтор | `test_another_priority_source_or_patient_is_a_new_alert`, `test_same_signal_in_another_ward_is_a_new_alert` |
 | AC-5.10 | Н | Вызов уже подтверждён, или прошло больше 2 минут с последнего повтора | Тот же сигнал | Новый вызов | `test_signal_after_acknowledgement_is_a_new_alert`, `test_signal_after_a_long_pause_is_a_new_alert`, `test_window_counts_from_the_last_repeat_not_from_the_first_signal` |
@@ -127,11 +127,11 @@
 | AC-9.4 | П | — | Любое изменение | В журнале: кто, когда, что, причина | `test_every_change_is_written_to_the_journal_with_who_when_what` |
 | AC-9.5 | Н | Не старшая медсестра | Открывает «Назначения» | 403, пункта меню нет | `test_only_the_head_nurse_may_use_assignments`; e2e «only the head nurse has the Assignments screen» |
 
-## Пересменка одной кнопкой (decisions.md, запись 18)
+## Пересменка одной кнопкой (decisions.md, запись 22)
 
 | ID | Тип | Given | When | Then | Проверка |
 |---|---|---|---|---|---|
-| AC-10.1 | П | Дневная смена на постах, ночная — не на смене | Старшая медсестра нажимает «Пересменка…», отмечает заступающих и подтверждает | Заступающие на смене, уходящие — не на смене, у каждой палаты основная медсестра из новой смены — одним действием | `test_incoming_shift_comes_on_and_the_outgoing_goes_off`, `test_every_ward_gets_a_primary_nurse_from_the_incoming_shift`; e2e `shift-handover.spec.ts`; SQL раздел 15 |
+| AC-10.1 | П | Дневная смена на постах, ночная — не на смене | Старшая медсестра нажимает «Пересменка…», отмечает заступающих и подтверждает | Заступающие на смене, уходящие — не на смене, у каждой палаты основная медсестра из новой смены — одним действием | `test_incoming_shift_comes_on_and_the_outgoing_goes_off`, `test_every_ward_gets_a_primary_nurse_from_the_incoming_shift`; e2e `shift-handover.spec.ts`; SQL раздел 16 |
 | AC-10.2 | П | — | Распределение палат | Сначала медсестра, которая знает палату, потом поровну; палата, чья основная остаётся, не трогается | `test_nurse_who_knows_the_ward_is_chosen_first`, `test_wards_nobody_knows_are_shared_out_evenly`, `test_ward_whose_primary_stays_on_is_not_touched` |
 | AC-10.3 | П | У уходящей смены есть ожидающие вызовы | Пересменка | Ожидающие вызовы переходят новой основной медсестре, она их видит и подтверждает; эскалированные и подтверждённые не трогаются | `test_waiting_alerts_of_the_outgoing_shift_go_to_the_new_primary`, `test_new_nurse_sees_and_acknowledges_the_moved_alert`, `test_escalated_and_acknowledged_alerts_keep_their_nurse` |
 | AC-10.4 | П | — | Пересменка | Каждая смена основной записана в журнал назначений, причина по умолчанию «Пересменка» | `test_every_primary_change_is_in_the_assignment_journal`, `test_default_reason_says_it_was_a_handover` |

@@ -1,4 +1,4 @@
-"""The same signal again is one alert, not two or three (decisions.md, record 17).
+"""The same signal again is one alert, not two or three (decisions.md, record 21).
 
 A monitor or a call button may send the same signal several times. While the alert
 is open and the signal repeats within 2 minutes of the last one, sp_RaiseAlert does

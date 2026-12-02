@@ -1,4 +1,4 @@
-// The same signal again is one alert (decisions.md, record 17), in a real browser against
+// The same signal again is one alert (decisions.md, record 21), in a real browser against
 // the running system: a call button is pressed three times, the simulator says the alert
 // repeated instead of creating new ones, and the nurse post shows one card with "×3".
 

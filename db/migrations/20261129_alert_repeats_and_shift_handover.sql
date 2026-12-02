@@ -1,4 +1,4 @@
--- Repeated alerts and shift handover (decisions.md, records 17 and 18).
+-- Repeated alerts and shift handover (decisions.md, records 21 and 22).
 -- Run as DB owner on an existing database, then start the new backend.
 -- Re-runnable: columns and constraints are added only when missing; procedures
 -- and rights are recreated from 02_procedures.sql and 03_security.sql.

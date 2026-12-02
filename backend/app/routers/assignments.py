@@ -10,7 +10,7 @@ nurse; new alerts follow the new assignment at once.
 Shift handover (POST /handover) changes the whole shift in one action: the named
 nurses come on, every ward gets a primary nurse from them, alerts still waiting for
 a nurse who leaves go to the ward's new primary nurse, everyone else goes off
-(sp_HandOverShift, decisions.md record 18).
+(sp_HandOverShift, decisions.md record 22).
 """
 
 from datetime import datetime

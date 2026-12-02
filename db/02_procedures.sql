@@ -171,7 +171,7 @@ $$;
 -- The same signal again (same ward, patient, source and priority) while the alert
 -- is open and within 2 minutes of its last signal is not a new alert: the open
 -- alert is counted ("RepeatCount") and keeps its nurse, so the post shows one
--- card and sounds once (decisions.md, record 17).
+-- card and sounds once (decisions.md, record 21).
 -- Returns the alert number in p_AlertID (the open one for a repeat).
 --------------------------------------------------------------------------------
 CREATE OR REPLACE PROCEDURE sp_RaiseAlert(
@@ -921,7 +921,7 @@ $$;
 --      new primary nurse (the trigger logs ASSIGNED);
 --   4. everyone else on shift goes off, except the head nurse doing the handover.
 -- All or nothing: one transaction. Returns how many wards changed their primary
--- nurse and how many alerts moved (decisions.md, record 18).
+-- nurse and how many alerts moved (decisions.md, record 22).
 --------------------------------------------------------------------------------
 CREATE OR REPLACE PROCEDURE sp_HandOverShift(
     p_IncomingNurseIDs VARCHAR[],

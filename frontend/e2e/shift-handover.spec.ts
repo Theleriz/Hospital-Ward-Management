@@ -1,4 +1,4 @@
-// Shift handover end to end (decisions.md, record 18), in a real browser against the
+// Shift handover end to end (decisions.md, record 22), in a real browser against the
 // running system: the head nurse presses "Пересменка…", ticks the incoming nurse and
 // hands the shift over in one action. Every ward gets her as the primary nurse, the
 // day shift goes off, the waiting alert moves to her post and she can acknowledge it.

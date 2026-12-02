@@ -961,7 +961,91 @@ CALL pg_temp.expect_error('NurseAssignmentLog is append-only (DELETE blocked)', 
     'NurseAssignmentLog is append-only: DELETE%');
 
 -- -----------------------------------------------------------------------------
--- 14. Repeated signal is one alert (decisions.md, record 17)
+-- 14. On-call reserve, off-shift callouts & surcharge system (T-52)
+-- -----------------------------------------------------------------------------
+CALL pg_temp.expect_true('seed: 4 surcharge rules, 2 active reserve nurses, 1 historical callout & surcharge', $q$
+    SELECT (SELECT COUNT(*) FROM "SurchargeRule") = 4
+       AND (SELECT COUNT(*) FROM "NurseReserve" WHERE "IsActive") = 2
+       AND (SELECT COUNT(*) FROM "OffShiftCallout") = 1
+       AND (SELECT COUNT(*) FROM "SurchargeLog") = 1 $q$);
+
+-- Reserve ranking: OffShift NURSE-05 ranks #1 ahead of Available NURSE-03
+CALL pg_temp.expect_true('reserve ranking: OffShift reserve nurse NURSE-05 ranks #1', $q$
+    SELECT (SELECT "NurseID" FROM fn_GetAvailableReserveNurses('Intensive Care') WHERE "Rank" = 1) = 'NURSE-05' $q$);
+
+-- Head nurse adds NURSE-04 to reserve, then removes her
+CALL pg_temp.expect_ok('head nurse adds NURSE-04 to on-call reserve', $q$
+    CALL sp_AddToNurseReserve('NURSE-04', 'Emergency', '24/7', 3, 'NURSE-10', 'Weekend emergency backup') $q$,
+    'medbase_head_nurse');
+
+CALL pg_temp.expect_true('NURSE-04 appears in active reserve roster', $q$
+    SELECT EXISTS (SELECT 1 FROM "vw_NurseReserveRoster" WHERE "NurseID" = 'NURSE-04' AND "Specialty" = 'Emergency') $q$);
+
+CALL pg_temp.expect_ok('head nurse removes NURSE-04 from on-call reserve', $q$
+    CALL sp_RemoveFromNurseReserve('NURSE-04', 'NURSE-10') $q$,
+    'medbase_head_nurse');
+
+-- Off-shift callout validation & workflow
+CALL pg_temp.expect_error('cannot call out a nurse who is already on shift (NURSE-01 Available)', $q$
+    CALL sp_CallOutOffShiftNurse('NURSE-01', 101, 'EMERGENCY_CALLOUT', 'Already on shift', 'NURSE-10', TRUE, NULL) $q$,
+    'Nurse NURSE-01 is already on shift%');
+
+CALL pg_temp.expect_ok('head nurse calls out OffShift reserve nurse NURSE-05 to Ward 101', $q$
+    CALL sp_CallOutOffShiftNurse('NURSE-05', 101, 'EMERGENCY_CALLOUT', 'ICU surge support', 'NURSE-10', TRUE, NULL) $q$,
+    'medbase_head_nurse');
+
+CALL pg_temp.expect_true('called-out NURSE-05 is now Available, assigned to Ward 101, and callout #2 is ACTIVE', $q$
+    SELECT (SELECT "Status" FROM "Nurse" WHERE "NurseID" = 'NURSE-05') = 'Available'
+       AND EXISTS (SELECT 1 FROM "NurseAssignment"
+                   WHERE "NurseID" = 'NURSE-05' AND "WardID" = 101 AND NOT "IsPrimary")
+       AND (SELECT "Status" = 'ACTIVE' AND "ReserveID" = 1
+            FROM "OffShiftCallout" WHERE "CalloutID" = 2) $q$);
+
+-- Surcharge accrual & append-only checks
+CALL pg_temp.expect_error('surcharge accrual rejects non-positive WorkedHours', $q$
+    CALL sp_CompleteCalloutAndAccrueSurcharge(2, 0, 'RULE-EMERG', 'NURSE-10', NULL) $q$,
+    'WorkedHours must be greater than 0%');
+
+CALL pg_temp.expect_ok('head nurse completes callout #2 (4.0 h) and accrues surcharge under RULE-EMERG', $q$
+    CALL sp_CompleteCalloutAndAccrueSurcharge(2, 4.0, 'RULE-EMERG', 'NURSE-10', NULL) $q$,
+    'medbase_head_nurse');
+
+CALL pg_temp.expect_true('callout #2 is COMPLETED and surcharge is 8000.00 KZT (5000 base + 3000 bonus)', $q$
+    SELECT (SELECT "Status" = 'COMPLETED' AND "WorkedHours" = 4.00 FROM "OffShiftCallout" WHERE "CalloutID" = 2)
+       AND (SELECT "BaseAmount" = 5000.00 AND "BonusAmount" = 3000.00 AND "TotalSurcharge" = 8000.00
+            FROM "SurchargeLog" WHERE "CalloutID" = 2) $q$);
+
+CALL pg_temp.expect_error('cannot accrue surcharge twice for an already completed callout', $q$
+    CALL sp_CompleteCalloutAndAccrueSurcharge(2, 4.0, 'RULE-EMERG', 'NURSE-10', NULL) $q$,
+    'Callout ID 2 is not ACTIVE%');
+
+CALL pg_temp.expect_error('SurchargeLog is append-only (UPDATE blocked)', $q$
+    UPDATE "SurchargeLog" SET "TotalSurcharge" = 99999.00 WHERE "SurchargeID" = 1 $q$,
+    'SurchargeLog is append-only: UPDATE%');
+
+CALL pg_temp.expect_error('SurchargeLog is append-only (DELETE blocked)', $q$
+    DELETE FROM "SurchargeLog" WHERE "SurchargeID" = 1 $q$,
+    'SurchargeLog is append-only: DELETE%');
+
+-- Role permissions on T-52 objects
+CALL pg_temp.expect_ok('ward nurse can read active reserve roster and surcharge rules', $q$
+    SELECT 1 FROM "vw_NurseReserveRoster", "SurchargeRule" LIMIT 1 $q$,
+    'medbase_nurse');
+
+CALL pg_temp.expect_error('ward nurse cannot read SurchargeLog', $q$
+    SELECT * FROM "SurchargeLog" $q$,
+    'permission denied%', 'medbase_nurse');
+
+CALL pg_temp.expect_error('ward nurse cannot call out off-shift nurses', $q$
+    CALL sp_CallOutOffShiftNurse('NURSE-05', 101, 'EMERGENCY_CALLOUT', 'Unauthorized', 'NURSE-01', FALSE, NULL) $q$,
+    'permission denied%', 'medbase_nurse');
+
+CALL pg_temp.expect_error('public staff cannot read reserve roster', $q$
+    SELECT * FROM "vw_NurseReserveRoster" $q$,
+    'permission denied%', 'medbase_public_staff');
+
+-- -----------------------------------------------------------------------------
+-- 15. Repeated signal is one alert (decisions.md, record 21)
 -- -----------------------------------------------------------------------------
 CALL pg_temp.expect_ok('call button in Ward 103 raises a LOW alert', $q$
     CALL sp_RaiseAlert(103, NULL, 'CALL_BUTTON', 'LOW', 'Repeat test 1', NULL, NULL) $q$);
@@ -1018,8 +1102,11 @@ CALL pg_temp.expect_error('a repeat before the alert was created is rejected', $
     '%CK_WardAlert_Timeline%');
 
 -- -----------------------------------------------------------------------------
--- 15. Shift handover in one action: sp_HandOverShift (decisions.md, record 18)
+-- 16. Shift handover in one action: sp_HandOverShift (decisions.md, record 22)
 -- -----------------------------------------------------------------------------
+-- Section 14 called NURSE-05 in from the reserve; her callout is over, she is off shift again
+CALL sp_SetNurseStatus('NURSE-05', 'OffShift');
+
 CALL pg_temp.expect_error('a ward nurse cannot run the handover (no right)', $q$
     CALL sp_HandOverShift(ARRAY['NURSE-05']::VARCHAR[], 'NURSE-10', NULL, NULL, NULL) $q$,
     'permission denied%', 'medbase_nurse');

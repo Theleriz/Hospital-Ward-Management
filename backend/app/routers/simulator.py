@@ -162,7 +162,7 @@ class RaisedAlert(BaseModel):
     alert_id: str
     assigned_nurse_id: str | None
     # More than 1: the same signal came again while the alert was open, so no new
-    # alert was created (sp_RaiseAlert, decisions.md record 17)
+    # alert was created (sp_RaiseAlert, decisions.md record 21)
     repeat_count: int = 1
 
 

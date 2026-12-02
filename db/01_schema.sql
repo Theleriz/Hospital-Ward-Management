@@ -274,7 +274,7 @@ CREATE TABLE "WardAlert" (
     "AcknowledgedAt" TIMESTAMPTZ,
     "UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- The same signal repeated while the alert is open is counted here instead of
-    -- becoming a new alert (sp_RaiseAlert, decisions.md record 17)
+    -- becoming a new alert (sp_RaiseAlert, decisions.md record 21)
     "RepeatCount" INT NOT NULL DEFAULT 1 CONSTRAINT "CK_WardAlert_RepeatCount" CHECK ("RepeatCount" >= 1),
     "LastRepeatAt" TIMESTAMPTZ,
     -- Acknowledged exactly when the acknowledging nurse and time are recorded
