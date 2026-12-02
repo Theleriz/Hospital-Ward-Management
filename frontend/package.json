@@ -12,6 +12,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@gravity-ui/icons": "2.24.0",
     "@heroui/react": "3.2.8",
     "@heroui/styles": "3.2.8",
     "@internationalized/date": "3.12.4",
@@ -23,7 +24,8 @@
     "react": "19.3.1",
     "react-aria": "3.53.1",
     "react-aria-components": "1.22.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
