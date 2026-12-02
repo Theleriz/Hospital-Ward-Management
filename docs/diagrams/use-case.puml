@@ -1,0 +1,85 @@
+@startuml
+!pragma layout smetana
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName DejaVu Sans
+skinparam defaultFontSize 18
+skinparam TitleFontSize 23
+skinparam defaultFontColor #17324D
+skinparam shadowing false
+skinparam ArrowColor #486580
+skinparam ArrowThickness 1.5
+skinparam ActorBorderColor #486580
+skinparam ActorBackgroundColor #EEF4FA
+skinparam UsecaseBackgroundColor #E7F6F4
+skinparam UsecaseBorderColor #468C89
+skinparam RectangleBackgroundColor #F7F9FC
+skinparam RectangleBorderColor #67839E
+skinparam RoundCorner 12
+skinparam Padding 8
+skinparam nodesep 22
+
+title MedBase | UML Use Cases
+left to right direction
+
+actor Admissions as A
+actor "Other Hospital\nStaff" as P
+actor Nurse as N
+actor "Head Nurse" as H
+actor Doctor as D
+actor "Corridor Display" as C
+
+rectangle "Hospital Ward Management System" {
+  usecase "UC-1  Register and\nadmit a patient" as U1
+  usecase "UC-2  Transfer a patient" as U2
+  usecase "UC-3  Discharge a patient" as U3
+  usecase "UC-4  View ward occupancy" as U4
+  usecase "UC-5  Raise and view\nsimulated alerts" as U5
+  usecase "UC-6  Sign in, acknowledge\nalerts and set availability" as U6
+  usecase "UC-7  Escalate an\nunacknowledged alert" as U7
+  usecase "UC-8  View alert history\nand response times" as U8
+  usecase "UC-9  Run an educational\nassessment" as U9
+  usecase "UC-10  Submit a\nreview request" as U10A
+  usecase "UC-10  Review assigned\npatient requests" as U10B
+  usecase "UC-11  Manage ward\nnurse assignments" as U11
+  usecase "UC-12  Print or\nreissue badges" as U12
+  usecase "UC-13  View the corridor\nsummary" as U13
+}
+
+' Hidden links organize the ovals by workflow without adding UML relations.
+U1 -[hidden]left- U2
+U2 -[hidden]left- U3
+U3 -[hidden]left- U4
+U4 -[hidden]left- U5
+U5 -[hidden]left- U6
+U6 -[hidden]left- U7
+U7 -[hidden]left- U9
+U9 -[hidden]left- U10A
+U10A -[hidden]left- U8
+U8 -[hidden]left- U11
+U11 -[hidden]left- U12
+U12 -[hidden]left- U10B
+U10B -[hidden]left- U13
+
+A -- U1
+A -- U2
+A -- U3
+A -- U4
+P -- U4
+N -- U4
+N -- U5
+N -- U6
+N -- U7
+N -- U9
+N -- U10A
+U4 -- H
+U5 -- H
+U6 -- H
+U7 -- H
+U8 -- H
+U9 -- H
+U10A -- H
+U11 -- H
+U12 -- H
+U10B -- D
+U13 -- C
+@enduml

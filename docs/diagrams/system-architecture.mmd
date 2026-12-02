@@ -1,0 +1,87 @@
+---
+title: "MedBase | System Architecture"
+config:
+  theme: base
+  htmlLabels: false
+  markdownAutoWrap: false
+  fontFamily: 'DejaVu Sans, sans-serif'
+  themeVariables:
+    fontSize: 20px
+    textColor: '#17324d'
+    titleColor: '#17324d'
+    lineColor: '#486580'
+    edgeLabelBackground: '#ffffff'
+  themeCSS: '.flowchartTitleText { font-size: 24px; font-weight: 700; }'
+  flowchart:
+    htmlLabels: false
+    diagramPadding: 16
+    wrappingWidth: 450
+    subGraphTitleMargin:
+      top: 6
+      bottom: 35
+    curve: linear
+    nodeSpacing: 30
+    rankSpacing: 42
+    padding: 13
+---
+flowchart TB
+    accTitle: MedBase system architecture
+    accDescr: Staff and corridor clients connect to nginx. FastAPI serves the REST API and runs the escalation worker. PostgreSQL enforces database roles and procedures.
+
+    scanner["`**Badge Scanner / Camera**
+Keyboard input or local barcode scan
+Camera requires a secure context`"]
+    staff["`**Staff Browser**
+Nurse Post polls every 1 s
+GET /api/alerts
+HTTP :8080 · HTTPS :8443
+Loopback by default`"]
+    display["`**Corridor Board**
+Polls every 1.5 s by default
+GET /api/board/summary
+HTTP :8081 · loopback`"]
+
+    subgraph network["`**Docker Compose network**`"]
+        direction TB
+        web["`**frontend container**
+**nginx reverse proxy**
+Staff :80 / :443 · Board :81
+Serves both React + TypeScript apps
+Vite build · HeroUI staff components`"]
+
+        subgraph backend["backend container"]
+            direction LR
+            api["`**FastAPI · REST API**
+Host loopback API :8000
+Authentication and session management
+Role-based access control (RBAC)
+Educational Device Simulator endpoints`"]
+            worker["`**Alert Escalation Worker**
+In-process thread
+Checks every 2 s
+HIGH / CRITICAL only
+Eligible after 30 s`"]
+            api ~~~ worker
+        end
+
+        postgres["`**db container · PostgreSQL 17**
+Database roles · stored procedures
+Restricted views · audit and event logs
+Host 127.0.0.1:55440 → container :5432`"]
+
+        web -->|"HTTP/1.1 · JSON<br/>backend:8000"| backend
+        backend -->|"PostgreSQL wire<br/>db:5432 · psycopg"| postgres
+    end
+
+    scanner -->|"Badge ID only"| staff
+    staff ---> web
+    display ---> web
+
+    classDef client fill:#eef4fa,stroke:#8aa5bf,color:#17324d,stroke-width:1.6px;
+    classDef service fill:#e7f6f4,stroke:#468c89,color:#17324d,stroke-width:1.6px;
+    classDef data fill:#edf1f8,stroke:#6882a1,color:#17324d,stroke-width:1.6px;
+    class scanner,staff,display client;
+    class web,api,worker service;
+    class postgres data;
+    style network fill:#f7f9fc,stroke:#67839e,stroke-width:1.6px,stroke-dasharray:6 4,color:#17324d
+    style backend fill:#ffffff,stroke:#acc2d2,color:#17324d

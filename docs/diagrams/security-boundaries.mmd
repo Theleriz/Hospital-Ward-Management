@@ -1,0 +1,118 @@
+---
+title: "MedBase | Security and Trust Boundaries"
+config:
+  theme: base
+  htmlLabels: false
+  markdownAutoWrap: false
+  fontFamily: 'DejaVu Sans, sans-serif'
+  themeVariables:
+    fontSize: 19px
+    textColor: '#17324d'
+    titleColor: '#17324d'
+    lineColor: '#486580'
+    edgeLabelBackground: '#ffffff'
+  themeCSS: '.flowchartTitleText { font-size: 24px; font-weight: 700; }'
+  flowchart:
+    htmlLabels: false
+    diagramPadding: 16
+    wrappingWidth: 450
+    subGraphTitleMargin:
+      top: 6
+      bottom: 17
+    curve: linear
+    nodeSpacing: 30
+    rankSpacing: 52
+    padding: 12
+---
+flowchart TB
+    accTitle: MedBase security and trust boundaries
+    accDescr: Staff input is checked at the proxy, FastAPI and PostgreSQL. The corridor display sends no staff cookie. Database backup and restore use a separate administrative path.
+
+    staff["`**Staff Browser**
+Untrusted input and cookies`"]
+    display["`**Corridor Display**
+Untrusted input and optional token`"]
+
+    subgraph edge["nginx reverse proxy"]
+        direction LR
+        staffPort["`**Staff entry**
+HTTP :8080 · HTTPS :8443
+TLS terminates at nginx`"]
+        boardPort["`**Corridor entry**
+HTTP :8081
+GET summary only
+Rate limit · strips Cookie`"]
+    end
+
+    subgraph app["FastAPI"]
+        direction LR
+        staffApi["`**Staff authentication**
+Signed HttpOnly cookie
+SameSite=Lax
+Secure flag off by default
+**Endpoint authorization**
+Session and role checks`"]
+        boardApi["`**Board access check**
+Allowed network
+or known screen token
+X-Real-IP from trusted
+peers only`"]
+        service["`**Simulator and worker**
+Nurse / Head Nurse only
+for simulator calls
+Internal escalation thread`"]
+    end
+
+    subgraph db["PostgreSQL 17"]
+        ingress["`**medbase_api login role**
+Login functions
+SET LOCAL ROLE per transaction`"]
+        rbac["`**PostgreSQL RBAC**
+Staff role, medbase_board
+or medbase_alert_service`"]
+        pin["`**Persistent PIN lockout**
+LoginThrottle
+Private bcrypt verifier`"]
+        patients["`**Protected patient data**
+Role-scoped access`"]
+        logs["`**Audit and event logs**
+Alerts and assignments`"]
+        views["`**Restricted corridor views**
+vw_WardCapacity
+vw_CorridorAlerts`"]
+
+        ingress -->|"Badge ID + PIN"| pin
+        ingress -->|"Effective role"| rbac
+        rbac --- patients & logs & views
+        backupScope["`**Database backup scope**
+Schema, data and object grants`"]
+        logs ~~~ backupScope
+    end
+
+    subgraph ops["`**Admin boundary**`"]
+        admin["`**Administrator**
+Privileged Docker / DB access
+pg_dump and psql`"]
+    end
+
+    staff <-->|"Badge ID, PIN, cookie<br/>Scoped staff data"| staffPort
+    display <-->|"Optional token<br/>Ward summary"| boardPort
+    staffPort <-->|"HTTP/1.1<br/>Staff data and cookie"| staffApi
+    boardPort <-->|"HTTP/1.1<br/>Client IP and token<br/>Ward summary"| boardApi
+    staffApi -->|"Login inputs / scoped SQL"| ingress
+    boardApi -->|"Read-only summary SQL"| ingress
+    service -->|"Alert SQL and procedures"| ingress
+    backupScope <-.->|"SQL dump / restore"| ops
+
+    classDef client fill:#eef4fa,stroke:#8aa5bf,color:#17324d,stroke-width:1.6px;
+    classDef service fill:#e7f6f4,stroke:#468c89,color:#17324d,stroke-width:1.6px;
+    classDef data fill:#edf1f8,stroke:#6882a1,color:#17324d,stroke-width:1.6px;
+    classDef admin fill:#f8f1e4,stroke:#a1794c,color:#17324d,stroke-width:1.6px;
+    class staff,display client;
+    class staffPort,boardPort,staffApi,boardApi,service service;
+    class ingress,rbac,pin,patients,logs,views,backupScope data;
+    class admin admin;
+    style edge fill:#f7f9fc,stroke:#67839e,stroke-width:1.6px,stroke-dasharray:6 4,color:#17324d
+    style app fill:#f7f9fc,stroke:#67839e,stroke-width:1.6px,stroke-dasharray:6 4,color:#17324d
+    style db fill:#f7f9fc,stroke:#67839e,stroke-width:1.6px,stroke-dasharray:6 4,color:#17324d
+    style ops fill:#fffaf2,stroke:#a1794c,stroke-width:1.6px,stroke-dasharray:6 4,color:#17324d
