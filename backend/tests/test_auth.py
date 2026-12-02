@@ -64,7 +64,17 @@ def test_login_rejects_malformed_pin(client, pin):
     assert response.status_code == 422
 
 
-def test_badge_is_locked_after_too_many_wrong_pins(client):
+@pytest.mark.parametrize(
+    "max_failures, lockout_seconds, message",
+    [
+        (5, 300, "У вас 5 неудачных попыток входа! Повторите попытку через 5 минут."),
+        (3, 17, "У вас 3 неудачные попытки входа! Повторите попытку через 17 секунд."),
+    ],
+    ids=["default-policy", "custom-policy"],
+)
+def test_badge_is_locked_after_too_many_wrong_pins(client, monkeypatch, max_failures, lockout_seconds, message):
+    monkeypatch.setattr(settings, "login_max_failures", max_failures)
+    monkeypatch.setattr(settings, "login_lockout_seconds", lockout_seconds)
     wrong = {"badge_id": NURSE["badge_id"], "pin": "0000"}
     for _ in range(settings.login_max_failures - 1):
         assert client.post("/api/auth/login", json=wrong).status_code == 401
@@ -72,7 +82,7 @@ def test_badge_is_locked_after_too_many_wrong_pins(client):
     response = client.post("/api/auth/login", json=wrong)
     assert response.status_code == 429
     assert int(response.headers["Retry-After"]) == settings.login_lockout_seconds
-    assert response.json()["detail"] == "У вас 5 неудачных попыток входа! Повторите попытку через 5 минут."
+    assert response.json()["detail"] == message
 
     # Even the right PIN is refused while the badge is locked
     response = client.post("/api/auth/login", json=NURSE)
