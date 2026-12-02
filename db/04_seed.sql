@@ -35,7 +35,8 @@
 -- =============================================================================
 
 -- Clear existing data and reset sequence counters
-TRUNCATE TABLE "LoginThrottle", "RetiredBadge", "AlertEvent", "WardAlert", "NurseAssignment", "Nurse", "StaffAccount",
+TRUNCATE TABLE "SurchargeLog", "OffShiftCallout", "NurseReserve", "SurchargeRule",
+    "LoginThrottle", "RetiredBadge", "AlertEvent", "WardAlert", "NurseAssignment", "Nurse", "StaffAccount",
     "Admission", "Ward", "Patient"
     RESTART IDENTITY CASCADE;
 
@@ -140,3 +141,48 @@ FROM (SELECT CURRENT_TIMESTAMP AS now) t,
 
 -- Next raised alert gets ALT-1007
 DO $$ BEGIN PERFORM setval('"WardAlert_AlertNo_seq"', 1006); END $$;
+
+-- -----------------------------------------------------------------------------
+-- 7. SEED ON-CALL RESERVE, CALLOUTS & SURCHARGES (T-52)
+-- -----------------------------------------------------------------------------
+INSERT INTO "SurchargeRule" (
+    "RuleCode", "RuleName", "CalloutType", "HourlyBaseRate", "RateMultiplier", "FlatBonus", "IsActive", "Description"
+) VALUES
+('RULE-EMERG', 'Emergency Off-Shift Callout', 'EMERGENCY_CALLOUT', 2500.00, 1.50, 3000.00, TRUE,
+ 'Urgent off-shift callout (+50% hourly premium plus 3,000 KZT callout bonus)'),
+('RULE-NIGHT', 'Night Shift Reserve Callout', 'NIGHT_SHIFT', 2500.00, 1.75, 4000.00, TRUE,
+ 'Nighttime off-shift callout (+75% hourly premium plus 4,000 KZT night bonus)'),
+('RULE-WKND', 'Weekend / Holiday Callout', 'WEEKEND_HOLIDAY', 2500.00, 2.00, 5000.00, TRUE,
+ 'Double-rate weekend/holiday off-shift duty plus 5,000 KZT bonus'),
+('RULE-ICU', 'ICU Critical Care Callout', 'ICU_CRITICAL', 3000.00, 2.00, 6000.00, TRUE,
+ 'Intensive care emergency callout (3,000 KZT base, 2.0x multiplier, 6,000 KZT bonus)');
+
+INSERT INTO "NurseReserve" (
+    "ReserveID", "NurseID", "Specialty", "ShiftWindow", "PriorityOrder", "IsActive", "AddedByNurseID", "Notes"
+) VALUES
+(1, 'NURSE-05', 'Intensive Care', '24/7', 1, TRUE, 'NURSE-10', 'Primary ICU & Emergency standby reserve'),
+(2, 'NURSE-03', 'Surgery', '18:00-08:00', 2, TRUE, 'NURSE-10', 'Secondary surgical & general backup');
+
+SELECT setval('"NurseReserve_ReserveID_seq"', 2);
+
+-- Historical completed off-shift callout + accrued surcharge for reporting
+INSERT INTO "OffShiftCallout" (
+    "CalloutID", "NurseID", "WardID", "ReserveID", "CalloutType", "Reason",
+    "Status", "CalledByNurseID", "CalledAt", "CompletedAt", "WorkedHours"
+) VALUES (
+    1, 'NURSE-04', 101, NULL, 'ICU_CRITICAL', 'Emergency ICU post-op coverage yesterday',
+    'COMPLETED', 'NURSE-10', CURRENT_TIMESTAMP - INTERVAL '26 hours', CURRENT_TIMESTAMP - INTERVAL '22 hours', 4.00
+);
+
+SELECT setval('"OffShiftCallout_CalloutID_seq"', 1);
+
+INSERT INTO "SurchargeLog" (
+    "SurchargeID", "CalloutID", "NurseID", "RuleCode", "BaseAmount", "BonusAmount",
+    "TotalSurcharge", "CalculationNote", "ApprovedByNurseID", "CreatedAt"
+) VALUES (
+    1, 1, 'NURSE-04', 'RULE-ICU', 12000.00, 6000.00, 18000.00,
+    '4.00 h * 3000.00 KZT * (x2.00 - 1) + 6000.00 KZT flat bonus (RULE-ICU)',
+    'NURSE-10', CURRENT_TIMESTAMP - INTERVAL '22 hours'
+);
+
+SELECT setval('"SurchargeLog_SurchargeID_seq"', 1);
