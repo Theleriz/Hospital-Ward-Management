@@ -2,7 +2,7 @@
 
 Автор: Shynbulat Kazbek (24B032123, Kazbekio), Architecture & Security.
 
-Срез кода: `main a8e28ea53c03ec9559c12d8e2476dc8a64f3e85b`, 2 декабря 2026.
+Срез кода: `main 4e5a5ee9b72062a11cc9cc083f8be7598aa494a2`, 2 декабря 2026.
 Первые диаграммы UC-1 — UC-8 созданы на версии от 18 ноября; историческая
 проверка от 26 ноября относится к `df13eba`.
 
@@ -295,7 +295,7 @@ sequenceDiagram
 в том числе старшей медсестры. Одного сотрудника не зовут дважды на один
 сигнал. Ранее вызванные могут подтвердить открытое оповещение на смене.
 После исчерпания кандидатов сигнал остаётся у последнего получателя, если он
-был назначен. Вызов резерва остаётся планом T-52/T-57. См. решения 12–13 и [решение 20](decisions.md).
+был назначен. Подключение вызова резерва к worker остаётся планом T-57. См. решения 12–13, 20 и 21 в [журнале решений](decisions.md).
 
 ## 7. Отчёт старшей медсестры (UC-8)
 
@@ -486,7 +486,75 @@ sequenceDiagram
 проходит отдельно от оповещения. См. [решения 17–18](decisions.md) и
 [требования UC-9 и UC-10](requirements.md#uc-9--educational-assessments).
 
-## 12. Связь диаграмм с проверками и направлением разработки
+## 12. Резерв, вызов и доплата (T-52/T-57)
+
+### Реализовано в PostgreSQL
+
+Прямой SQL-сценарий под ролью `medbase_head_nurse`. Alert Service имеет
+отдельное право чтения функции ранжирования; подключение этого вызова к
+worker запланировано.
+
+```mermaid
+sequenceDiagram
+    participant Head as Роль medbase_head_nurse
+    participant DB as PostgreSQL
+    participant Reserve as NurseReserve
+    participant Callout as OffShiftCallout
+    participant Assign as Ward Assignment
+    participant Ledger as SurchargeLog
+    Head->>DB: CALL sp_AddToNurseReserve или sp_RemoveFromNurseReserve
+    DB->>Reserve: Сохранить или деактивировать запись
+    Head->>DB: CALL sp_CallOutOffShiftNurse
+    DB->>DB: FOR UPDATE палаты и сотрудника, проверить OffShift
+    DB->>Reserve: Найти активный ReserveID, если есть
+    DB->>Callout: Добавить ACTIVE
+    DB->>DB: Перевести сотрудника в Available
+    opt Выбрано назначение в палату
+        DB->>Assign: sp_AssignWardNurse и аудит фактического изменения
+    end
+    DB-->>Head: CalloutID
+    Head->>DB: CALL sp_CompleteCalloutAndAccrueSurcharge
+    DB->>Callout: FOR UPDATE, проверить ACTIVE
+    DB->>DB: Прочитать активное SurchargeRule и рассчитать сумму
+    DB->>Callout: COMPLETED и отработанные часы
+    DB->>Ledger: Добавить одно начисление
+    DB-->>Head: Сумма, при ошибке CALL откатывается
+```
+
+### Planned · интеграция T-52/T-57
+
+План опирается на [решения 20–22](decisions.md). Ответ на предложение,
+подтверждение выхода и утверждение доплаты — отдельные события.
+
+```mermaid
+sequenceDiagram
+    actor Head as Head Nurse
+    participant Worker as Alert Service
+    participant API as FastAPI
+    participant Delivery as Канал доставки и устройство резервиста
+    participant DB as PostgreSQL
+    participant Board as Corridor Board
+    alt Ручной запрос
+        Head->>API: Создать предложение из проверенной сессии
+    else Закончились кандидаты на смене
+        Worker->>API: Событие для резерва с полномочиями сервиса
+    end
+    API->>DB: Получить подходящих кандидатов и записать предложение
+    API->>Delivery: Минимальные данные и ссылка для адресата
+    Delivery-->>API: Ответ на предложение
+    API->>DB: Проверить адресата, срок и состояние, принять ответ один раз
+    Head->>API: Отдельное подтверждение фактического выхода на посту
+    API->>DB: Связать выход с предложением и вызовом, назначить при необходимости
+    Head->>API: Утвердить отработанные часы из проверенной сессии
+    API->>DB: Атомарно завершить вызов и записать в SurchargeLog
+    Board->>API: Запросить сводку табло
+    API-->>Board: Ограниченный признак вызова резерва и ожидание
+```
+
+Подтверждённые ограничения SQL и результаты двух параллельных операций
+приведены в [ревью T-52](reviews/t52-reserve-surcharge-security-review.md).
+
+## 13. Связь диаграмм с проверками и направлением разработки
 
 | Сценарий | Существующие проверки | Новый вклад Architecture & Security |
 |---|---|---|
@@ -500,6 +568,7 @@ sequenceDiagram
 | Табло | `tests/test_board.py`, `frontend/e2e/corridor-board.spec.ts` | Граница сети, выделенный порт и минимальная сводка |
 | Бейджи | `tests/test_badges.py` | Права печати и перевыпуска, обязательность PIN по умолчанию и отклонение старого номера |
 | UC-9, UC-10 | backend-тесты NEWS2, PEWS, MEWS и заявок; [отчёт PR #44](testing/frontend-test-report.md) | Компонентные тесты с подменой API и отдельный ручной браузерный прогон от 1 декабря |
+| Резерв и доплаты | Раздел 14 SQL-набора и [ревью T-52](reviews/t52-reserve-surcharge-security-review.md) | Миграция с данными, роли, идентичность автора, повтор начисления и откат. HTTP-интеграция и табло остаются Planned |
 
 В CI задания `frontend-build` и `system-start` соответственно запускают Vitest
 и Playwright; в Playwright покрыты назначения и коридорное табло. Замеры
