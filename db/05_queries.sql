@@ -85,6 +85,25 @@ LEFT JOIN "Nurse" n ON n."NurseID" = e."NurseID"
 WHERE e."AlertID" = 'ALT-1006'
 ORDER BY e."EventID";
 
+-- Q9: active on-call reserve roster ordered by priority
+SELECT "ReserveID", "NurseID", "NurseName", "NurseStatus", "Specialty", "ShiftWindow", "PriorityOrder"
+FROM "vw_NurseReserveRoster"
+ORDER BY "PriorityOrder", "NurseID";
+
+-- Q10: off-shift callout history
+SELECT c."CalloutID", c."NurseID", n."FullName" AS "NurseName", w."WardName",
+       c."CalloutType", c."Status", c."WorkedHours", c."CalledAt", c."CompletedAt"
+FROM "OffShiftCallout" c
+JOIN "Nurse" n ON n."NurseID" = c."NurseID"
+JOIN "Ward" w ON w."WardID" = c."WardID"
+ORDER BY c."CalloutID";
+
+-- Q11: nurse surcharge accrual summary for head nurse payroll review
+SELECT "SurchargeID", "NurseID", "NurseName", "WardName", "RuleCode",
+       "WorkedHours", "BaseAmount", "BonusAmount", "TotalSurcharge", "CreatedAt"
+FROM "vw_NurseSurchargeSummary"
+ORDER BY "SurchargeID";
+
 -- -----------------------------------------------------------------------------
 -- Procedure usage examples (these change data, so they are commented out)
 -- -----------------------------------------------------------------------------

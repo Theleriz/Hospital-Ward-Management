@@ -22,12 +22,16 @@ def state(badge=NURSE['badge_id']):
                             'FROM "LoginThrottle" WHERE "BadgeID" = %s', (badge,)).fetchone()
 
 
-def fail(client, count=5, account=WRONG):
-    for _ in range(count):
-        assert client.post('/api/auth/login', json=account).status_code == 401
+def fail(client, count=None, account=WRONG):
+    if count is None:
+        count = settings.login_max_failures
+    for attempt in range(1, count + 1):
+        expected = 401 if attempt < settings.login_max_failures else 429
+        assert client.post('/api/auth/login', json=account).status_code == expected
 
 
-def test_http_401_commits_failure_state(client):
+def test_http_401_commits_failure_state(client, monkeypatch):
+    monkeypatch.setattr(settings, "login_max_failures", 2)
     fail(client, 1)
     assert state()[0:2] == (1, None)
 
@@ -43,21 +47,25 @@ def test_blocked_attempt_does_not_extend_lock_or_change_state(client):
     assert client.get('/api/auth/me').status_code == 401
 
 
-@pytest.mark.parametrize('errors_before_restart', [4, 5])
-def test_state_survives_new_application_lifespan(errors_before_restart):
+@pytest.mark.parametrize('failures_before_restart', [4, 5])
+def test_state_survives_new_application_lifespan(failures_before_restart, monkeypatch):
+    monkeypatch.setattr(settings, "login_max_failures", 5)
     run_as_owner('TRUNCATE TABLE "LoginThrottle"')
     with TestClient(app) as first:
-        fail(first, errors_before_restart)
+        fail(first, failures_before_restart)
     # No fixture/reset and a new pool/lifespan: state is in PostgreSQL, not the app.
     with TestClient(app) as second:
-        if errors_before_restart == 4:
-            fail(second, 1)
+        if failures_before_restart < settings.login_max_failures:
+            response = second.post('/api/auth/login', json=WRONG)
+            assert response.status_code == 429
+            assert int(response.headers['Retry-After']) == settings.login_lockout_seconds
         assert second.post('/api/auth/login', json=NURSE).status_code == 429
         assert second.post('/api/auth/login', json=ADMISSIONS).status_code == 200
 
 
 @pytest.mark.parametrize('correct', [True, False])
-def test_expired_lock_allows_new_attempt(client, correct):
+def test_expired_lock_allows_new_attempt(client, correct, monkeypatch):
+    monkeypatch.setattr(settings, "login_max_failures", 2)
     fail(client)
     run_as_owner('UPDATE "LoginThrottle" SET "LockedUntil" = clock_timestamp() - INTERVAL \'1 second\'')
     response = client.post('/api/auth/login', json=NURSE if correct else WRONG)
@@ -88,10 +96,11 @@ def test_blank_badge_and_non_ascii_pin_are_validation_errors(client, body):
     assert state() is None
 
 
-def test_parallel_requests_cannot_lose_failed_attempts(client):
+def test_parallel_requests_cannot_lose_failed_attempts(client, monkeypatch):
+    monkeypatch.setattr(settings, "login_max_failures", 5)
     with ThreadPoolExecutor(max_workers=10) as executor:
         codes = list(executor.map(lambda _: client.post('/api/auth/login', json=WRONG).status_code, range(10)))
-    assert sorted(codes) == [401] * 5 + [429] * 5
+    assert sorted(codes) == [401] * 4 + [429] * 6
     assert state()[1] is not None
 
 
@@ -126,7 +135,7 @@ def test_unavailable_database_does_not_create_a_session(client, monkeypatch):
     assert client.get('/api/auth/me').status_code == 401
 
 
-def test_reapplying_additive_migration_preserves_data_and_lock(client):
+def test_reapplying_t48_sql_preserves_data_and_lock(client):
     fail(client)
     before = state()
     with psycopg.connect(ADMIN_URL, autocommit=True) as conn:
