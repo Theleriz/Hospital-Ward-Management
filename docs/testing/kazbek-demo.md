@@ -25,13 +25,17 @@ T-30 (архитектура и диаграмма отчёта), T-29 (заме
    1,326 с на объединённой версии; эскалации 30,013–31,034 с. Показать
    `scripts/timing/measure.py`: отправка через UI, `perf_counter`, видимость
    карточки и две проверки диапазонов времени в журнале.
-4. Запустить `bash scripts/check-login-lockout.sh`. Показать пять 401, затем
-   429 с верным PIN, настоящий рестарт и тот же 429. Другой бейдж входит.
+4. На учебной базе с настройками по умолчанию пять раз отправить неверный PIN
+   для `BADGE-1001`. В Network показать четыре ответа 401 и ответ 429 с
+   `Retry-After: 300` на пятой попытке. В этот же момент появится предупреждение
+   HeroUI. Запустить `bash scripts/check-login-lockout.sh`, чтобы показать 429
+   с верным PIN после рестарта. Другой бейдж входит.
 5. Открыть `db/06_login_security.sql`: INSERT при отсутствии записи,
    SELECT FOR UPDATE, clock_timestamp и обновление состояния. Затем
    `backend/app/routers/auth.py`: транзакция заканчивается до HTTP-ошибки.
-6. Показать `docs/testing/login-lockout-report.md`: 256 backend-тестов,
-   из них 33 новых в T-48; SQL-проверки и сохранение данных при миграции.
+6. Показать [отчёт по блокировке](login-lockout-report.md) с результатами
+   прогона PR #39 и историей T-48. На обновлении с существующей схемы сравнить
+   состояние блокировок, данные и SQL-права до и после миграции.
 
 Полный браузерный прогон запускается командой:
 
@@ -57,6 +61,15 @@ API и диаграммы основных процессов. Сейчас я �
 бейджа обрабатываются последовательно. Я проверил реальные рестарты:
 блокировка осталась, а другой сотрудник смог войти. Изменение можно установить
 миграцией без удаления пациентов и истории. Все 256 backend-тестов прошли».
+
+### PR #39 — короткое объяснение на английском
+
+PostgreSQL locked the badge on the fifth failed login. The database still
+returned an invalid-login result. The API sent 401, so the screen showed
+the usual error. The user saw the lockout warning only on the next try.
+Now PostgreSQL reports the lock immediately. The API sends 429 and says
+how long to wait, and the login screen shows the warning on the same try.
+The lock stays in the database when the backend restarts.
 
 ## Публикация и передача команде
 
