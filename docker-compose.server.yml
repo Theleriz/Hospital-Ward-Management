@@ -1,0 +1,44 @@
+# Server deployment: database + backend + Caddy (HTTPS). The staff app runs on Vercel.
+# Use together with docker-compose.yml and a .env file next to it (docs/deployment.md):
+#   docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build --wait
+# Other settings come from .env as in docker-compose.yml (.env.example).
+services:
+  backend:
+    environment:
+      # Required here: no public development fallback on a server (openssl rand -hex 32)
+      MEDBASE_SESSION_SECRET: ${MEDBASE_SESSION_SECRET:?set MEDBASE_SESSION_SECRET in .env}
+      # Vercel serves the app over HTTPS only
+      MEDBASE_SESSION_HTTPS_ONLY: "true"
+      # Requests reach the board from the internet through Vercel and Caddy:
+      # no network is internal, every screen needs a token (/board.html#screen=<token>)
+      MEDBASE_BOARD_ALLOWED_NETWORKS: ""
+    restart: unless-stopped
+
+  db:
+    restart: unless-stopped
+
+  # The local nginx frontend is not needed on the server: Vercel serves the app.
+  # Start it anyway with --profile local.
+  frontend:
+    profiles: ["local"]
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: medbase-caddy
+    environment:
+      MEDBASE_BACKEND_HOST: ${MEDBASE_BACKEND_HOST:?set MEDBASE_BACKEND_HOST in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  caddy-config:
