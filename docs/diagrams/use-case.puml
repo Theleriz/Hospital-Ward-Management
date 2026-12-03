@@ -33,14 +33,14 @@ rectangle "Hospital Ward Management System" {
   usecase "UC-2  Transfer a patient" as U2
   usecase "UC-3  Discharge a patient" as U3
   usecase "UC-4  View ward occupancy" as U4
-  usecase "UC-5  Raise and view\nsimulated alerts" as U5
+  usecase "UC-5  Raise and view simulated\nalerts and repeat counts" as U5
   usecase "UC-6  Sign in, acknowledge\nalerts and set availability" as U6
   usecase "UC-7  Escalate an\nunacknowledged alert" as U7
-  usecase "UC-8  View alert history\nand response times" as U8
+  usecase "UC-8  View alert history,\nresponse times and charts" as U8
   usecase "UC-9  Run an educational\nassessment" as U9
   usecase "UC-10  Submit a\nreview request" as U10A
   usecase "UC-10  Review assigned\npatient requests" as U10B
-  usecase "UC-11  Manage ward\nnurse assignments" as U11
+  usecase "UC-11  Manage nurse assignments\nand hand over the shift" as U11
   usecase "UC-12  Print or\nreissue badges" as U12
   usecase "UC-13  View the corridor\nsummary" as U13
 }

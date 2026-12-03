@@ -13,7 +13,7 @@ This document records how Team MedBase used AI for the BIS end-term project. Eac
 
 ### Architecture & Security — Kazbekio (24B032123)
 
-GitHub recorded Kazbekio as the author of all nine PRs listed here. As of 3 December 2026, #6, #17, #21, #22, and #23 were merged. #38, #39, #46, and #48 were open. GitHub links document changes and results. The tool column reflects the assistance recorded for each task.
+GitHub recorded Kazbekio as the author of all nine PRs listed here. As of 3 December 2026, all nine technical PRs were merged into `main`: [#6][pr6], [#17][pr17], [#21][pr21], [#22][pr22], [#23][pr23], [#38][pr38], [#39][pr39], [#46][pr46], and [#48][pr48]. The merge history was verified through [`dc79506`][main-baseline]. GitHub links document changes and results. The tool column reflects the assistance recorded for each task. Verification entries report historical runs on the revisions and environments described in the linked evidence. This end-term documentation update did not rerun those suites on the current `main`.
 
 | Task | AI tool | How AI was used | Verification | Evidence |
 | --- | --- | --- | --- | --- |
@@ -32,14 +32,14 @@ GitHub recorded Kazbekio as the author of all nine PRs listed here. As of 3 Dece
 
 - **Decision numbers and HeroUI.** After updates to `main`, Codex resolved overlapping decision numbers in #38 and checked the cross-references. In #39 it reapplied the lockout feedback to the updated HeroUI login screen and ran regression checks. Both conflicts came from changes made in parallel. [PR #38][pr38], [PR #39][pr39]
 - **Test environment.** The first #39 SQL run shared a database with the background worker. The worker changed test rows during the run. Codex repeated the SQL checks on a database without the worker and recorded 214 passes before and 214 after setup was run again. [PR #39][pr39]
-- **CI evidence.** For #38, all four jobs passed on the PR head in a manual `workflow_dispatch` run. GitHub showed `BLOCKED` and the PR check summary was empty. [PR #38][pr38], [manual run][ci38]
+- **CI evidence.** For #38, all four jobs passed on the PR head in a manual `workflow_dispatch` run. At the time of that run, GitHub showed `BLOCKED` and the PR check summary was empty. The PR was subsequently merged. [PR #38][pr38], [manual run][ci38]
 - **Scope and findings.** #46 left PostgreSQL credential rotation for a coordinated change because existing database roles, new installations, and restore all need to work with the new credentials. For T-52, the migration report records data loss only after a repeat run confirmed it on synthetic data. [Environment guide][environment], [T-52 review][migration]
 
 ## 5. Verification and Quality Control
 
 - **Codex** reviewed code and documentation, checked Git authorship and history, and ran applicable SQL, pytest, Vitest, and Playwright checks. The tests used isolated environments and synthetic data. Negative controls checked whether the tests could detect a known failure. Concurrent tests and rollback checks covered state changes that a single successful request could miss.
 - **GitHub Actions** provided build and test results for specific revisions. The review checked the head SHA, workflow event, and job results. The repository's four current required jobs are `db-check`, `backend-tests`, `frontend-build`, and `system-start`. [Repository rules][contributing]
-- **People** set the scope and approve the acceptance criteria. Git history records the maintainer merges for #6, #17, #21, #22, and #23. The automated results above came from Codex runs or GitHub Actions. Any additional manual checks or approvals should be recorded with the person who performed them.
+- **People** set the scope and approve the acceptance criteria. Git history records the maintainer merges for all nine technical PRs. The automated results above came from Codex runs or GitHub Actions. Any additional manual checks or approvals should be recorded with the person who performed them.
 - **ChatGPT** independently reviewed GitHub changes and checked the published CI results. Codex made the local edits and ran the local tests.
 
 ## 6. Responsible AI Usage
@@ -55,6 +55,7 @@ GitHub recorded Kazbekio as the author of all nine PRs listed here. As of 3 Dece
 
 Add your own subsection under **Individual AI Usage** with your role, GitHub username, and student ID. Use the same table. Describe your actual AI use and link to relevant PRs, tests, or documents. Say who performed each check, and mark any details that still need confirmation. If you used no AI, state that in your section.
 
+[main-baseline]: https://github.com/Theleriz/Hospital-Ward-Management/commit/dc7950601acccabc522122733c7c948f3db51232
 [pr6]: https://github.com/Theleriz/Hospital-Ward-Management/pull/6
 [pr17]: https://github.com/Theleriz/Hospital-Ward-Management/pull/17
 [pr21]: https://github.com/Theleriz/Hospital-Ward-Management/pull/21

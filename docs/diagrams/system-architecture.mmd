@@ -33,7 +33,7 @@ Keyboard input or local barcode scan
 Camera requires a secure context`"]
     staff["`**Staff Browser**
 Nurse Post polls every 1 s
-GET /api/alerts
+GET /api/alerts · shows repeat count
 HTTP :8080 · HTTPS :8443
 Loopback by default`"]
     display["`**Corridor Board**
@@ -47,7 +47,7 @@ HTTP :8081 · loopback`"]
 **nginx reverse proxy**
 Staff :80 / :443 · Board :81
 Serves both React + TypeScript apps
-Vite build · HeroUI staff components`"]
+Vite build · HeroUI staff screens`"]
 
         subgraph backend["backend container"]
             direction LR
@@ -55,7 +55,7 @@ Vite build · HeroUI staff components`"]
 Host loopback API :8000
 Authentication and session management
 Role-based access control (RBAC)
-Educational Device Simulator endpoints`"]
+Simulator, shift handover and reporting`"]
             worker["`**Alert Escalation Worker**
 In-process thread
 Checks every 2 s
@@ -66,6 +66,7 @@ Eligible after 30 s`"]
 
         postgres["`**db container · PostgreSQL 17**
 Database roles · stored procedures
+Alert repeat counting · shift handover
 Restricted views · audit and event logs
 Host 127.0.0.1:55440 → container :5432`"]
 

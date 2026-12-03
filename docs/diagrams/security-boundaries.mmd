@@ -31,17 +31,19 @@ flowchart TB
     staff["`**Staff Browser**
 Untrusted input and cookies`"]
     display["`**Corridor Display**
-Untrusted input and optional token`"]
+Optional token from URL fragment`"]
 
     subgraph edge["nginx reverse proxy"]
         direction LR
         staffPort["`**Staff entry**
 HTTP :8080 · HTTPS :8443
-TLS terminates at nginx`"]
+TLS terminates at nginx
+Staff headers · same-origin camera`"]
         boardPort["`**Corridor entry**
 HTTP :8081
 GET summary only
-Rate limit · strips Cookie`"]
+Rate limit · strips Cookie
+CSP · log omits query and referrer`"]
     end
 
     subgraph app["FastAPI"]
@@ -49,7 +51,8 @@ Rate limit · strips Cookie`"]
         staffApi["`**Staff authentication**
 Signed HttpOnly cookie
 SameSite=Lax
-Secure flag off by default
+Secure configurable · off by default
+Lockout: HTTP 429 · Retry-After
 **Endpoint authorization**
 Session and role checks`"]
         boardApi["`**Board access check**
@@ -69,10 +72,11 @@ Login functions
 SET LOCAL ROLE per transaction`"]
         rbac["`**PostgreSQL RBAC**
 Staff role, medbase_board
-or medbase_alert_service`"]
+or medbase_alert_service
+Shift handover: Head Nurse only`"]
         pin["`**Persistent PIN lockout**
-LoginThrottle
-Private bcrypt verifier`"]
+Private bcrypt verifier
+LoginThrottle in PostgreSQL`"]
         patients["`**Protected patient data**
 Role-scoped access`"]
         logs["`**Audit and event logs**
@@ -81,9 +85,10 @@ Alerts and assignments`"]
 vw_WardCapacity
 vw_CorridorAlerts`"]
 
-        ingress -->|"Badge ID + PIN"| pin
         ingress -->|"Effective role"| rbac
+        ingress -->|"Badge ID + PIN"| pin
         rbac --- patients & logs & views
+        views ~~~ pin
         backupScope["`**Database backup scope**
 Schema, data and object grants`"]
         logs ~~~ backupScope
