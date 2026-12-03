@@ -91,6 +91,7 @@ REVOKE EXECUTE ON PROCEDURE sp_SetNurseStatus(VARCHAR, VARCHAR) FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE sp_AssignWardNurse(INT, VARCHAR, BOOLEAN, VARCHAR, TEXT) FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE sp_RemoveAdditionalNurse(INT, VARCHAR, VARCHAR, TEXT) FROM PUBLIC;
 REVOKE EXECUTE ON PROCEDURE sp_AutoAssignPrimaryNurse(INT, VARCHAR, TEXT, VARCHAR) FROM PUBLIC;
+REVOKE EXECUTE ON PROCEDURE sp_HandOverShift(VARCHAR[], VARCHAR, TEXT, INT, INT) FROM PUBLIC;
 REVOKE EXECUTE ON FUNCTION fn_GetBestNurseForWard(INT, VARCHAR) FROM PUBLIC;
 
 -- Doctors & admissions staff
@@ -130,6 +131,7 @@ GRANT SELECT ON "NurseAssignmentLog" TO medbase_head_nurse;
 GRANT EXECUTE ON FUNCTION fn_GetBestNurseForWard(INT, VARCHAR) TO medbase_head_nurse, medbase_alert_service;
 GRANT EXECUTE ON PROCEDURE sp_AssignWardNurse(INT, VARCHAR, BOOLEAN, VARCHAR, TEXT) TO medbase_head_nurse;
 GRANT EXECUTE ON PROCEDURE sp_RemoveAdditionalNurse(INT, VARCHAR, VARCHAR, TEXT) TO medbase_head_nurse;
+GRANT EXECUTE ON PROCEDURE sp_HandOverShift(VARCHAR[], VARCHAR, TEXT, INT, INT) TO medbase_head_nurse;
 GRANT EXECUTE ON PROCEDURE sp_AutoAssignPrimaryNurse(INT, VARCHAR, TEXT, VARCHAR) TO medbase_head_nurse, medbase_alert_service;
 
 -- Alert service: reads what it needs to choose a nurse and find overdue alerts.

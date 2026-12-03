@@ -65,7 +65,8 @@ jobs:
         working-directory: .
         run: docker compose up -d --wait db
 
-      # The tests turn the escalation worker off and reload the seed data themselves
+      # The tests build their own database (hospital_ward_test) from db/setup.sql,
+      # turn the escalation worker off and reload the seed data themselves
       - name: Run tests
         run: python -m pytest -v --junitxml=pytest-report.xml
 
