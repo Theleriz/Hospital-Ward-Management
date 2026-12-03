@@ -2,12 +2,14 @@
 
 Автор: Shynbulat Kazbek (24B032123, Kazbekio), Architecture & Security.
 
-Срез: `main 29d4780` от 18 ноября 2026 (UC-1 — UC-8, повторная эскалация).
+Срез кода: `main 4e5a5ee9b72062a11cc9cc083f8be7598aa494a2`, 2 декабря 2026.
+Первые диаграммы UC-1 — UC-8 созданы на версии от 18 ноября; историческая
+проверка от 26 ноября относится к `df13eba`.
 
 Каждая вертикальная линия — участник процесса. Стрелки читаются сверху вниз:
 вызов → проверка → изменение данных → ответ. `alt` показывает варианты,
 `loop` — повторение. nginx передаёт `/api` в FastAPI без изменения бизнес-логики;
-он опущен на диаграммах ради читаемости. SQL-процедуры показаны внутри БД.
+он показан в потоках с выделенными входами. SQL-процедуры показаны внутри БД.
 
 Открыть диаграммы можно прямо на GitHub. В VS Code открыть Markdown Preview
 (`Ctrl+Shift+V`); если установленная версия preview не рисует Mermaid, показать
@@ -17,16 +19,16 @@
 ## 1. Вход и разрешение на действие
 
 Реализовано: `backend/app/routers/auth.py`, `auth.py`, `db.py`,
-`db/02_procedures.sql`, `db/03_security.sql`.
+`db/06_login_security.sql`, `db/07_badges.sql`. Сканирование и перевыпуск показаны отдельно в разделе 10.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Staff as Сотрудник
-    participant UI as React
+    participant UI as HeroUI LoginScreen
     participant API as FastAPI
     participant DB as PostgreSQL
-    Staff->>UI: Вводит бейдж и PIN
+    Staff->>UI: Вводит бейдж и PIN в штатном режиме
     UI->>API: POST /api/auth/login
     API->>API: Проверить формат ввода
     API->>DB: BEGIN, fn_LoginStaff(badge, pin)
@@ -67,8 +69,8 @@ sequenceDiagram
     end
 ```
 
-**Что доказываем:** личность проверяется при входе; роль — при каждом
-защищённом действии. Подписанная cookie защищает целостность, но не шифрует
+Личность проверяется при входе. При защищённом действии API использует роль
+из действительной сессии. Подписанная cookie защищает целостность, но не шифрует
 содержимое. `HttpOnly` закрывает доступ из JavaScript страницы; владелец
 браузера всё ещё может посмотреть свою cookie в инструментах разработчика.
 
@@ -264,12 +266,13 @@ sequenceDiagram
         Worker->>DB: HIGH/CRITICAL: PENDING от 30 с или ESCALATED от 30 с с прошлой эскалации
         DB-->>Worker: Просроченные оповещения
         loop Каждое просроченное оповещение
-            Worker->>DB: Найти Available, не назначенную и не текущую: палата, этаж, любая
-            alt Свободной медсестры нет
-                Worker->>Worker: Записать предупреждение, повторить в следующем цикле
+            Worker->>DB: Исключить OffShift, назначенную и всех ранее вызванных
+            Worker->>DB: Ранжировать Available, затем Busy по роли, палате, этажу и загрузке
+            alt Нет подходящей медсестры на смене
+                Worker->>Worker: Сохранить состояние, записать предупреждение
             else Найден получатель
                 Worker->>DB: SAVEPOINT, CALL sp_EscalateAlert(id, nurse)
-                DB->>DB: FOR UPDATE, ещё раз проверить статус, 30 с и Available
+                DB->>DB: FOR UPDATE, проверить срок, статус, получателя и историю
                 alt Уже подтверждено или другое правило нарушено
                     DB-->>Worker: Отказ процедуры
                     Worker->>DB: ROLLBACK к SAVEPOINT
@@ -283,15 +286,16 @@ sequenceDiagram
         Worker->>DB: COMMIT
     end
     Post->>API: GET /api/alerts, опрос раз в секунду
-    API->>DB: Получить назначенные и эскалированные на пользователя
+    API->>DB: Получить оповещения палаты и текущих или прошлых назначений на сигнал
     API-->>Post: Карточка с отметкой эскалации
 ```
 
-**Что доказываем:** LOW не эскалируется. Повторная проверка под блокировкой
-защищает от гонки между подтверждением и эскалацией. Если и медсестра эскалации
-не подтвердила за 30 секунд, оповещение уходит следующей свободной медсестре
-(решение 9); назначенной медсестре оно не возвращается. Если нет Available,
-доставку в пределах 35 секунд гарантировать нельзя: система повторяет поиск.
+**Что проверяем:** LOW не эскалируется. Процедура повторяет проверку под
+блокировкой. При наличии кандидатов после `Available` возможен вызов `Busy`,
+в том числе старшей медсестры. Одного сотрудника не зовут дважды на один
+сигнал. Ранее вызванные могут подтвердить открытое оповещение на смене.
+После исчерпания кандидатов сигнал остаётся у последнего получателя, если он
+был назначен. Подключение вызова резерва к worker остаётся планом T-57. См. решения 12–13, 20 и 21 в [журнале решений](decisions.md).
 
 ## 7. Отчёт старшей медсестры (UC-8)
 
@@ -326,23 +330,249 @@ sequenceDiagram
 
 **Что проверяем:** отчёт только читает данные. Обычная медсестра не может
 прочитать отчёт или журнал ни через API, ни непосредственно под своей ролью
-PostgreSQL. Сводка считает весь период, история ограничена 500 записями.
+PostgreSQL через роль чтения полного журнала. Её роль читает только ограниченный
+набор полей `AlertEvent` для отображения прошлых эскалаций. Сводка считает весь
+период, история ограничена 500 записями.
 
-## 8. Связь диаграмм с проверками и направлением разработки
+## 8. Назначение медсестры на палату (T-51/T-54)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Head as Старшая медсестра
+    participant UI as Назначения HeroUI
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    Head->>UI: Выбирает новую основную медсестру
+    UI->>API: PUT /api/assignments/{ward_id}/primary
+    alt Сессия или роль не подходят
+        API-->>UI: 401 или 403
+    else HeadNurse
+        API->>DB: SET LOCAL ROLE medbase_head_nurse
+        API->>DB: sp_AssignWardNurse с ID автора из сессии
+        DB->>DB: Блокировка строки палаты и проверка назначения
+        alt Правило нарушено
+            DB-->>API: Транзакция откатывается
+            API-->>UI: 409
+        else Замена разрешена
+            DB->>DB: Сменить основную и добавить NurseAssignmentLog
+            API->>DB: COMMIT
+            API-->>UI: Обновлённое назначение
+            UI->>API: GET /api/assignments/log
+            API->>DB: Читать NurseAssignmentLog под medbase_head_nurse
+            API-->>UI: История изменений
+        end
+    end
+```
+
+Процедуры удаления и добавления дополнительных медсестёр сохраняют основную.
+После коммита новый сигнал учитывает назначения, у существующего сигнала
+сохраняется первоначальный получатель. Успешный автоподбор при `OffShift`
+пишет `AUTO_ASSIGN_PRIMARY`. Если кандидата нет, основная остаётся назначенной.
+
+## 9. Коридорное табло без входа (T-55)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Screen as Экран коридора
+    participant Proxy as nginx 8081
+    participant API as FastAPI board
+    participant DB as PostgreSQL
+    Screen->>Proxy: Открыть выделенную страницу табло
+    loop Интервал из refresh_seconds
+        Screen->>Proxy: GET /api/board/summary
+        Proxy->>API: X-Real-IP и X-Board-Screen при наличии, без cookie персонала
+        alt Сеть или токен допущены
+            API->>DB: SET LOCAL ROLE medbase_board
+            API->>DB: Читать vw_WardCapacity и vw_CorridorAlerts
+            DB-->>API: Занятость, приоритет, ожидание и статус
+            API-->>Screen: Только сводка, Cache-Control no-store
+        else Экран не допущен
+            API-->>Screen: 403
+        end
+    end
+```
+
+Адрес из `X-Real-IP` учитывается только от настроенного доверенного прокси.
+Серверы интерфейса персонала не проксируют маршрут табло. Настройка сети,
+прямого доступа к backend и выдачи токена рассмотрена в [решении 24](decisions.md).
+При отсутствии ответа больше пяти секунд экран отмечает потерю связи. Метка
+`outside_call` относится к эскалации за пределы назначений палаты.
+
+## 10. Сканирование, вход и перевыпуск бейджа (T-53/T-56)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Staff as Сотрудник
+    actor Head as Старшая медсестра
+    participant UI as HeroUI LoginScreen и интерфейс персонала
+    participant Proxy as nginx HTTP 8080 или HTTPS 8443
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    UI->>Proxy: GET /api/auth/options
+    Proxy->>API: Передать запрос
+    API-->>Proxy: Режим входа
+    Proxy-->>UI: Параметры формы
+    Staff->>UI: Сканирует Code 128 камерой или клавиатурным сканером
+    alt Штатный режим
+        Staff->>UI: Вводит PIN
+        UI->>Proxy: POST /api/auth/login с бейджем и PIN
+        Proxy->>API: Передать запрос
+        API->>DB: fn_LoginStaff проверяет блокировку и PIN
+    else Включён локальный демо-режим
+        UI->>Proxy: POST /api/auth/login с бейджем
+        Proxy->>API: Передать запрос
+        API->>DB: fn_LoginStaffByBadge проверяет блокировку и номер
+    end
+    alt Вход успешен
+        API-->>Proxy: Подписанная session cookie
+        Proxy-->>UI: Передать ответ и cookie
+        Note over Proxy,API: Secure зависит от настройки backend
+    else Вход отклонён
+        API-->>Proxy: Ошибка входа или блокировка
+        Proxy-->>UI: Передать ответ
+    end
+    Head->>UI: Выбирает перевыпуск
+    UI->>Proxy: POST /api/badges/{person_id}/reissue
+    Proxy->>API: Передать запрос с cookie персонала
+    API->>DB: HeadNurse, fn_ReissueBadge и ID автора из сессии
+    DB->>DB: Записать RetiredBadge и изменить номер
+    API-->>Proxy: Новый номер после фиксации транзакции
+    Proxy-->>UI: Передать ответ
+```
+
+Камере нужен безопасный контекст браузера. При новом входе старый номер
+отклоняется. Подпись ранее выданной cookie по-прежнему принимается, пока
+cookie действительна. Подробности о TLS, демо-входе и отзыве сессий в
+[решении 24](decisions.md).
+
+## 11. Учебные расчёты и заявка врачу (UC-9, UC-10)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Nurse as Медсестра
+    actor Doctor as Врач
+    participant UI as Интерфейс персонала
+    participant API as FastAPI
+    participant DB as PostgreSQL
+    Nurse->>UI: Запрашивает учебную оценку
+    UI->>API: POST /api/simulator/assess-vitals, assess-pews или assess-maternal-mews
+    opt PEWS или акушерский MEWS
+        API->>DB: Прочитать контекст активной госпитализации
+    end
+    API-->>UI: Учебный результат или причина проверки без балла
+    opt Явное создание оповещения по NEWS2
+        UI->>API: POST /api/simulator/alerts/from-vitals
+        API->>API: Повторить оценку NEWS2
+        API->>DB: После проверок создать оповещение обычным путём
+    end
+    opt Явная отправка заявки врачу
+        UI->>API: POST /api/staff-reviews
+        API->>DB: Создать или вернуть ожидающую заявку на пациента
+    end
+    Doctor->>UI: Получить очередь или отметить заявку проверенной
+    UI->>API: GET /api/staff-reviews или POST /api/staff-reviews/{request_id}/reviewed
+    API->>DB: SET LOCAL ROLE medbase_doctor и ID из сессии на транзакцию
+    DB->>DB: Проверить текущее назначение пациента
+    DB-->>API: Доступные заявки или результат закрытия
+    API-->>UI: Очередь, результат или 404 при недоступной заявке
+    UI-->>Doctor: Показать результат
+```
+
+Расчёты учебные. Запись решения врача сохраняет автора и время. Заявка
+проходит отдельно от оповещения. См. [решения 17–18](decisions.md) и
+[требования UC-9 и UC-10](requirements.md#uc-9--educational-assessments).
+
+## 12. Резерв, вызов и доплата (T-52/T-57)
+
+### Реализовано в PostgreSQL
+
+Прямой SQL-сценарий под ролью `medbase_head_nurse`. Alert Service имеет
+отдельное право чтения функции ранжирования; подключение этого вызова к
+worker запланировано.
+
+```mermaid
+sequenceDiagram
+    participant Head as Роль medbase_head_nurse
+    participant DB as PostgreSQL
+    participant Reserve as NurseReserve
+    participant Callout as OffShiftCallout
+    participant Assign as Ward Assignment
+    participant Ledger as SurchargeLog
+    Head->>DB: CALL sp_AddToNurseReserve или sp_RemoveFromNurseReserve
+    DB->>Reserve: Сохранить или деактивировать запись
+    Head->>DB: CALL sp_CallOutOffShiftNurse
+    DB->>DB: FOR UPDATE палаты и сотрудника, проверить OffShift
+    DB->>Reserve: Найти активный ReserveID, если есть
+    DB->>Callout: Добавить ACTIVE
+    DB->>DB: Перевести сотрудника в Available
+    opt Выбрано назначение в палату
+        DB->>Assign: sp_AssignWardNurse и аудит фактического изменения
+    end
+    DB-->>Head: CalloutID
+    Head->>DB: CALL sp_CompleteCalloutAndAccrueSurcharge
+    DB->>Callout: FOR UPDATE, проверить ACTIVE
+    DB->>DB: Прочитать активное SurchargeRule и рассчитать сумму
+    DB->>Callout: COMPLETED и отработанные часы
+    DB->>Ledger: Добавить одно начисление
+    DB-->>Head: Сумма, при ошибке CALL откатывается
+```
+
+### Planned · интеграция T-52/T-57
+
+План опирается на [решения 20, 23 и 24](decisions.md). Ответ на предложение,
+подтверждение выхода и утверждение доплаты — отдельные события.
+
+```mermaid
+sequenceDiagram
+    actor Head as Head Nurse
+    participant Worker as Alert Service
+    participant API as FastAPI
+    participant Delivery as Канал доставки и устройство резервиста
+    participant DB as PostgreSQL
+    participant Board as Corridor Board
+    alt Ручной запрос
+        Head->>API: Создать предложение из проверенной сессии
+    else Закончились кандидаты на смене
+        Worker->>API: Событие для резерва с полномочиями сервиса
+    end
+    API->>DB: Получить подходящих кандидатов и записать предложение
+    API->>Delivery: Минимальные данные и ссылка для адресата
+    Delivery-->>API: Ответ на предложение
+    API->>DB: Проверить адресата, срок и состояние, принять ответ один раз
+    Head->>API: Отдельное подтверждение фактического выхода на посту
+    API->>DB: Связать выход с предложением и вызовом, назначить при необходимости
+    Head->>API: Утвердить отработанные часы из проверенной сессии
+    API->>DB: Атомарно завершить вызов и записать в SurchargeLog
+    Board->>API: Запросить сводку табло
+    API-->>Board: Ограниченный признак вызова резерва и ожидание
+```
+
+Подтверждённые ограничения SQL и результаты двух параллельных операций
+приведены в [ревью T-52](reviews/t52-reserve-surcharge-security-review.md).
+
+## 13. Связь диаграмм с проверками и направлением разработки
 
 | Сценарий | Существующие проверки | Новый вклад Architecture & Security |
 |---|---|---|
-| Вход и права | `tests/test_auth.py` | Матрица реальных API: Anonymous и все 4 роли |
+| Вход и права | `tests/test_auth.py`, `tests/test_login_lockout.py` | Матрица T-34 охватывает четыре исходные роли. Тесты заявки и бейджей дополняют покрытие |
 | UC-1 — UC-3 | `tests/test_admissions.py`, SQL-тесты процедур | Запрет чтения, госпитализации, перевода и выписки чужим ролям; отсутствие изменений при отказе |
 | UC-4 | `tests/test_admissions.py` | Точный список полей табло без персональных данных |
 | UC-5, UC-6 | `tests/test_alerts.py` | Доступ к симулятору и посту; чужая палата; выключенный симулятор |
-| UC-7 | `tests/test_alerts.py`, SQL-тесты | Схема worker и повторных проверок; непрерывная безопасность ролей пула |
+| UC-7 | `tests/test_alerts.py`, `tests/test_escalation.py`, SQL-тесты | Схема worker, защита транзакции, доставка предыдущим получателям. Замеры T-29 относятся к версии до PR #25/#27 |
 | UC-8 | `tests/test_reports.py`, SQL-тесты прав | Endpoints отчёта и журнала в матрице: только HeadNurse; отчёт и журнал закрыты в PostgreSQL для остальных ролей |
+| Назначения | `tests/test_assignments_api.py`, `tests/test_assignment_alerts.py`, SQL | Роль HeadNurse, журнал, смена основной и разделение существующих и новых сигналов |
+| Табло | `tests/test_board.py`, `frontend/e2e/corridor-board.spec.ts` | Граница сети, выделенный порт и минимальная сводка |
+| Бейджи | `tests/test_badges.py` | Права печати и перевыпуска, обязательность PIN по умолчанию и отклонение старого номера |
+| UC-9, UC-10 | backend-тесты NEWS2, PEWS, MEWS и заявок; [отчёт PR #44](testing/frontend-test-report.md) | Компонентные тесты с подменой API и отдельный ручной браузерный прогон от 1 декабря |
+| Резерв и доплаты | Раздел 14 SQL-набора и [ревью T-52](reviews/t52-reserve-surcharge-security-review.md) | Миграция с данными, роли, идентичность автора, повтор начисления и откат. HTTP-интеграция и табло остаются Planned |
 
-Реализация движется к согласованным двум процессам: UC-1 — UC-8 связаны
-API и UI. Диаграммы помогают проверить,
-что новый код сохраняет транзакции, историю и оба слоя контроля доступа.
-Зелёные тесты прав подтверждают этот аспект, но не заменяют приёмку всех
-сценариев, измерение задержек, тест звука и полную проверку безопасности.
+В CI задания `frontend-build` и `system-start` соответственно запускают Vitest
+и Playwright; в Playwright покрыты назначения и коридорное табло. Замеры
+T-29 относятся к отдельному историческому прогону.
 
-Отчёт по новой проверке: [testing/api-permissions-report.md](testing/api-permissions-report.md).
+Отчёты: [права API](testing/api-permissions-report.md), [замеры T-29](testing/alert-timing-report.md),
+[ревью T-50/T-59](reviews/t50-t59-security-review.md).
