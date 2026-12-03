@@ -1,4 +1,18 @@
-import { Alert, Card, Chip, Input, Label, ListBox, Select, Table, TextField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import {
+  Button,
+  Card,
+  Chip,
+  Input,
+  Label,
+  ListBox,
+  Modal,
+  Select,
+  Table,
+  TextField,
+  toast,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@heroui/react";
 import { useCallback, useEffect, useState, type Key } from "react";
 
 import {
@@ -6,21 +20,24 @@ import {
   ApiError,
   getAssignmentLog,
   getAssignments,
+  handOverShift,
   removeWardNurse,
   setPrimaryNurse,
   type AssignmentAction,
   type AssignmentBoard,
   type AssignmentLogEntry,
+  type HandoverResult,
   type NurseOption,
   type NurseStatus,
   type WardAssignment,
 } from "./api";
+import { initials, Notice, ScreenSkeleton, StatCard } from "./ui";
 
 // "Назначения" is the first screen built with HeroUI (src/heroui.css); the other
 // screens still use index.css. Labels and roles are the same as before, so the
 // unit and end-to-end tests read the screen the same way.
 
-type Notice = { kind: "ok" | "error"; text: string } | null;
+type NoticeState = { kind: "ok" | "error"; text: string } | null;
 
 type Cell = "none" | "additional" | "primary";
 
@@ -64,14 +81,6 @@ function cellOf(ward: WardAssignment, nurseId: string): Cell {
   return nurse.is_primary ? "primary" : "additional";
 }
 
-function initials(fullName: string): string {
-  return fullName
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]!.toUpperCase())
-    .join("");
-}
 
 /** Head nurse: who works in which ward, primary and additional nurses (T-51). */
 export default function AssignmentsPage() {
@@ -79,9 +88,10 @@ export default function AssignmentsPage() {
   const [log, setLog] = useState<AssignmentLogEntry[]>([]);
   const [logWard, setLogWard] = useState<number | null>(null);
   const [reason, setReason] = useState("");
-  const [notice, setNotice] = useState<Notice>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
   // Cell being saved, as "ward:nurse"; the whole table waits for one change at a time
   const [saving, setSaving] = useState<string | null>(null);
+  const [handoverOpen, setHandoverOpen] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -129,13 +139,26 @@ export default function AssignmentsPage() {
     }
   }
 
+  async function handedOver(result: HandoverResult) {
+    setHandoverOpen(false);
+    setBoard(result.board);
+    const names = (list: NurseOption[]) => list.map((n) => n.full_name).join(", ") || "никто";
+    setNotice({
+      kind: "ok",
+      text:
+        `Пересменка: заступили ${names(result.came_on)}; ушли со смены ${names(result.went_off)}. ` +
+        `Основная медсестра сменилась в ${result.wards_changed} палат(ах), ` +
+        `${result.alerts_moved} ожидающих оповещений передано новой смене.`,
+    });
+    toast.success("Смена передана", { description: `Заступили: ${names(result.came_on)}`, timeout: 4000 });
+    await reload();
+  }
+
   if (!board) {
     return notice ? (
-      <NoticeAlert notice={notice} />
+      <Notice kind={notice.kind}>{notice.text}</Notice>
     ) : (
-      <Card aria-busy="true" className="h-40 animate-pulse">
-        <span className="sr-only">Загрузка…</span>
-      </Card>
+      <ScreenSkeleton stats={3} cards={2} />
     );
   }
 
@@ -143,12 +166,12 @@ export default function AssignmentsPage() {
 
   return (
     <div className="flex flex-col gap-5">
-      {notice && <NoticeAlert notice={notice} />}
+      {notice && <Notice kind={notice.kind}>{notice.text}</Notice>}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Stat label="Палат" value={board.wards.length} />
-        <Stat label="Медсестёр" value={board.nurses.length} />
-        <Stat label="Назначений" value={assigned} />
+        <StatCard label="Палат" value={board.wards.length} />
+        <StatCard label="Медсестёр" value={board.nurses.length} />
+        <StatCard label="Назначений" value={assigned} />
       </div>
 
       <Card>
@@ -160,7 +183,12 @@ export default function AssignmentsPage() {
               нельзя — назначьте вместо неё другую, и прежняя останется дополнительной.
             </Card.Description>
           </div>
-          <Chip variant="soft">{board.wards.length} палат</Chip>
+          <div className="flex items-center gap-3">
+            <Chip variant="soft">{board.wards.length} палат</Chip>
+            <Button onPress={() => setHandoverOpen(true)} isDisabled={saving !== null}>
+              Пересменка…
+            </Button>
+          </div>
         </Card.Header>
 
         <Card.Content className="flex flex-col gap-4">
@@ -227,31 +255,139 @@ export default function AssignmentsPage() {
       </Card>
 
       <AssignmentLog entries={log} wards={board.wards} ward={logWard} onWard={setLogWard} />
+
+      <HandoverDialog
+        isOpen={handoverOpen}
+        onOpenChange={setHandoverOpen}
+        nurses={board.nurses}
+        onDone={handedOver}
+      />
     </div>
   );
 }
 
-function NoticeAlert({ notice }: { notice: NonNullable<Notice> }) {
+/** Shift handover in one action: tick the incoming nurses, the rest of the shift goes off. */
+function HandoverDialog({
+  isOpen,
+  onOpenChange,
+  nurses,
+  onDone,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  nurses: NurseOption[];
+  onDone: (result: HandoverResult) => void;
+}) {
+  const ward = nurses.filter((n) => n.role === "Nurse");
+  const [incoming, setIncoming] = useState<Set<string>>(new Set());
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Each time it opens: the nurses who are off now are usually the next shift
+  useEffect(() => {
+    if (!isOpen) return;
+    setIncoming(new Set(nurses.filter((n) => n.role === "Nurse" && n.status === "OffShift").map((n) => n.nurse_id)));
+    setReason("");
+    setError(null);
+  }, [isOpen, nurses]);
+
+  const leaving = ward.filter((n) => n.status !== "OffShift" && !incoming.has(n.nurse_id));
+
+  function toggle(nurseId: string, on: boolean) {
+    const next = new Set(incoming);
+    if (on) next.add(nurseId);
+    else next.delete(nurseId);
+    setIncoming(next);
+  }
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      // In the order of the list, so the server's choice of primaries is predictable
+      onDone(await handOverShift(ward.filter((n) => incoming.has(n.nurse_id)).map((n) => n.nurse_id), reason.trim() || null));
+    } catch (err) {
+      setError(messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <Alert status={notice.kind === "error" ? "danger" : "success"} role={notice.kind === "error" ? "alert" : "status"}>
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Description>{notice.text}</Alert.Description>
-      </Alert.Content>
-    </Alert>
+    <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !busy && onOpenChange(open)} className="backdrop-blur-sm">
+      <Modal.Container size="md">
+        <Modal.Dialog aria-label="Пересменка">
+          <Modal.Header>
+            <Modal.Heading>Пересменка</Modal.Heading>
+            <p className="m-0 text-sm text-[var(--muted)]">
+              Отметьте, кто заступает. Каждая палата получит основную медсестру новой смены, ожидающие оповещения
+              уйдут к ней, остальные медсёстры уйдут со смены. Всё попадёт в журнал.
+            </p>
+          </Modal.Header>
+          <Modal.Body className="flex flex-col gap-4">
+            {error && <Notice kind="error">{error}</Notice>}
+            <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Кто заступает">
+              {ward.map((n) => {
+                const on = incoming.has(n.nurse_id);
+                return (
+                  <li key={n.nurse_id}>
+                    <label
+                      className={`flex cursor-pointer flex-row items-center gap-3 rounded-xl border p-3 text-left font-normal transition-colors ${
+                        on ? "border-[var(--accent)] bg-[var(--accent-bg)]" : "border-[var(--border)] hover:bg-[var(--surface-2)]"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        disabled={busy}
+                        onChange={(e) => toggle(n.nurse_id, e.target.checked)}
+                        className="h-[18px] w-[18px] shrink-0 cursor-pointer accent-[var(--accent)]"
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <strong className="text-[var(--text)]">{n.full_name}</strong>
+                        <span className="text-xs text-[var(--muted)]">
+                          {n.nurse_id} · сейчас: {STATUS[n.status].label.toLowerCase()}
+                        </span>
+                      </span>
+                      {on ? (
+                        <Chip size="sm" variant="soft" color="success">
+                          заступает
+                        </Chip>
+                      ) : n.status !== "OffShift" ? (
+                        <Chip size="sm" variant="soft" color="warning">
+                          уйдёт
+                        </Chip>
+                      ) : null}
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            <TextField value={reason} onChange={setReason} maxLength={200} isDisabled={busy}>
+              <Label>Причина (необязательно, попадёт в журнал)</Label>
+              <Input placeholder="Пересменка" />
+            </TextField>
+            <p className="m-0 text-sm text-[var(--muted)]" aria-live="polite">
+              Заступают: {incoming.size} · уйдут со смены: {leaving.length}
+              {leaving.length > 0 && ` (${leaving.map((n) => n.full_name).join(", ")})`}
+            </p>
+          </Modal.Body>
+          <Modal.Footer>
+            <Button variant="secondary" isDisabled={busy} onPress={() => onOpenChange(false)}>
+              Отмена
+            </Button>
+            <Button isDisabled={busy || incoming.size === 0} onPress={() => void submit()}>
+              {busy ? "Передаём смену…" : "Передать смену"}
+            </Button>
+          </Modal.Footer>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
-  return (
-    <Card>
-      <Card.Content className="flex flex-col gap-1">
-        <span className="text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{label}</span>
-        <span className="text-3xl font-bold tabular-nums text-[var(--text)]">{value}</span>
-      </Card.Content>
-    </Card>
-  );
-}
+
 
 function Legend() {
   return (
