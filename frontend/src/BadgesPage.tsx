@@ -1,9 +1,11 @@
+import { Button, Card, Chip, Input, Label, TextField } from "@heroui/react";
 import JsBarcode from "jsbarcode";
 import { flushSync } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError, getBadges, reissueBadge, ROLE_LABELS, type Badge, type Role } from "./api";
 import { LogoMark } from "./icons";
+import { ConfirmDialog, Notice as NoticeAlert, ScreenSkeleton } from "./ui";
 
 type Notice = { kind: "ok" | "error"; text: string };
 
@@ -60,7 +62,11 @@ export default function BadgesPage() {
   }
 
   if (!badges) {
-    return notice ? <p className="notice notice-error" role="alert">{notice.text}</p> : <div className="card" aria-busy="true" />;
+    return notice ? (
+      <NoticeAlert kind="error">{notice.text}</NoticeAlert>
+    ) : (
+      <ScreenSkeleton stats={0} cards={2} />
+    );
   }
 
   const needle = query.trim().toLowerCase();
@@ -69,40 +75,37 @@ export default function BadgesPage() {
   );
 
   return (
-    <div className="stack">
+    <div className="flex flex-col gap-5">
       {notice && (
-        <p className={`notice notice-${notice.kind} no-print`} role={notice.kind === "error" ? "alert" : "status"}>
-          {notice.text}
-        </p>
+        <div className="no-print">
+          <NoticeAlert kind={notice.kind}>{notice.text}</NoticeAlert>
+        </div>
       )}
 
-      <section className="card no-print">
-        <div className="section-head">
-          <h2>Бейджи сотрудников</h2>
-          <span className="badge badge-muted">{badges.length}</span>
-        </div>
-        <p className="hint">
-          В штрих-код зашит только номер бейджа, PIN не печатается. Вход: сканировать бейдж, затем ввести PIN.
-          Перевыпуск выдаёт новый номер, старый бейдж сразу перестаёт работать.
-        </p>
-        <div className="badges-toolbar">
-          <label>
-            Поиск
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Имя, роль или номер"
-            />
-          </label>
-          <button type="button" onClick={() => print(null)} disabled={shown.length === 0}>
+      <Card className="no-print">
+        <Card.Header className="flex flex-row flex-wrap items-start justify-between gap-3">
+          <div>
+            <Card.Title render={(props) => <h2 {...props} />}>Бейджи сотрудников</Card.Title>
+            <Card.Description>
+              В штрих-код зашит только номер бейджа, PIN не печатается. Вход: сканировать бейдж, затем ввести PIN.
+              Перевыпуск выдаёт новый номер, старый бейдж сразу перестаёт работать.
+            </Card.Description>
+          </div>
+          <Chip variant="soft">{badges.length}</Chip>
+        </Card.Header>
+        <Card.Content className="flex flex-row flex-wrap items-end gap-3">
+          <TextField type="search" value={query} onChange={setQuery} className="w-full max-w-sm">
+            <Label>Поиск</Label>
+            <Input placeholder="Имя, роль или номер" />
+          </TextField>
+          <Button onPress={() => print(null)} isDisabled={shown.length === 0}>
             Печать всех ({shown.length})
-          </button>
-        </div>
-      </section>
+          </Button>
+        </Card.Content>
+      </Card>
 
       {shown.length === 0 ? (
-        <p className="empty no-print">Никого не найдено</p>
+        <p className="no-print m-0 py-6 text-center text-[var(--muted)]">Никого не найдено</p>
       ) : (
         <div className="badges-grid">
           {shown.map((b) => (
@@ -120,27 +123,36 @@ export default function BadgesPage() {
                 <span className="badge-card-role">{roleLabel(b.role)}</span>
                 <Barcode value={b.badge_id} />
               </div>
-              <div className="badge-actions no-print">
-                <button type="button" className="secondary" onClick={() => print(b.person_id)}>
+              <div className="no-print mt-2 flex gap-2">
+                <Button size="sm" variant="secondary" className="flex-1" onPress={() => print(b.person_id)}>
                   Печать
-                </button>
-                <button type="button" className="secondary" onClick={() => setConfirming(b)}>
+                </Button>
+                <Button size="sm" variant="ghost" className="flex-1 text-[var(--down)]" onPress={() => setConfirming(b)}>
                   Перевыпустить
-                </button>
+                </Button>
               </div>
             </article>
           ))}
         </div>
       )}
 
-      {confirming && (
-        <ReissueDialog
-          badge={confirming}
-          saving={saving}
-          onConfirm={() => void reissue(confirming)}
-          onClose={() => !saving && setConfirming(null)}
-        />
-      )}
+      <ConfirmDialog
+        isOpen={confirming !== null}
+        onOpenChange={(open) => !open && setConfirming(null)}
+        title="Перевыпустить бейдж?"
+        confirmLabel="Перевыпустить"
+        busyLabel="Перевыпуск…"
+        busy={saving}
+        onConfirm={() => confirming && void reissue(confirming)}
+      >
+        {confirming && (
+          <>
+            {confirming.full_name} получит новый номер. Бейдж{" "}
+            <strong className="text-[var(--text)]">{confirming.badge_id}</strong> сразу перестанет открывать вход. PIN не
+            меняется.
+          </>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }
@@ -164,45 +176,6 @@ function Barcode({ value }: { value: string }) {
   }, [value]);
 
   return <svg ref={ref} className="badge-barcode" role="img" aria-label={`Штрих-код ${value}`} />;
-}
-
-function ReissueDialog({
-  badge,
-  saving,
-  onConfirm,
-  onClose,
-}: {
-  badge: Badge;
-  saving: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
-
-  return (
-    <dialog ref={ref} className="confirm-dialog" aria-labelledby="reissue-title" onClose={onClose}>
-      <h1 id="reissue-title">Перевыпустить бейдж?</h1>
-      <p>
-        {badge.full_name} получит новый номер. Бейдж <strong>{badge.badge_id}</strong> сразу перестанет открывать
-        вход. PIN не меняется.
-      </p>
-      <div className="dialog-actions">
-        <form method="dialog">
-          <button type="submit" className="secondary" autoFocus disabled={saving}>
-            Отмена
-          </button>
-        </form>
-        <button type="button" className="danger" onClick={onConfirm} disabled={saving}>
-          {saving ? "Перевыпуск…" : "Перевыпустить"}
-        </button>
-      </div>
-    </dialog>
-  );
 }
 
 function roleLabel(role: string): string {
