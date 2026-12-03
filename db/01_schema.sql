@@ -21,6 +21,7 @@ DROP PROCEDURE IF EXISTS sp_SetNurseStatus(VARCHAR, VARCHAR);
 DROP PROCEDURE IF EXISTS sp_AssignWardNurse(INT, VARCHAR, BOOLEAN, VARCHAR, TEXT);
 DROP PROCEDURE IF EXISTS sp_RemoveAdditionalNurse(INT, VARCHAR, VARCHAR, TEXT);
 DROP PROCEDURE IF EXISTS sp_AutoAssignPrimaryNurse(INT, VARCHAR, TEXT, VARCHAR);
+DROP PROCEDURE IF EXISTS sp_HandOverShift(VARCHAR[], VARCHAR, TEXT, INT, INT);
 DROP FUNCTION IF EXISTS fn_GetBestNurseForWard(INT, VARCHAR);
 DROP TABLE IF EXISTS "NurseAssignmentLog" CASCADE;
 DROP FUNCTION IF EXISTS fn_NurseAssignmentLogIsAppendOnly();
@@ -272,6 +273,10 @@ CREATE TABLE "WardAlert" (
     "EscalatedAt" TIMESTAMPTZ,
     "AcknowledgedAt" TIMESTAMPTZ,
     "UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- The same signal repeated while the alert is open is counted here instead of
+    -- becoming a new alert (sp_RaiseAlert, decisions.md record 21)
+    "RepeatCount" INT NOT NULL DEFAULT 1 CONSTRAINT "CK_WardAlert_RepeatCount" CHECK ("RepeatCount" >= 1),
+    "LastRepeatAt" TIMESTAMPTZ,
     -- Acknowledged exactly when the acknowledging nurse and time are recorded
     CONSTRAINT "CK_WardAlert_Acknowledged"
         CHECK ((("Status" = 'ACKNOWLEDGED') = ("AcknowledgedByNurseID" IS NOT NULL))
@@ -285,7 +290,11 @@ CREATE TABLE "WardAlert" (
         CHECK ("EscalatedToNurseID" IS NULL OR "Priority" <> 'LOW'),
     CONSTRAINT "CK_WardAlert_Timeline"
         CHECK (("EscalatedAt" IS NULL OR "EscalatedAt" >= "CreatedAt")
-               AND ("AcknowledgedAt" IS NULL OR "AcknowledgedAt" >= "CreatedAt"))
+               AND ("AcknowledgedAt" IS NULL OR "AcknowledgedAt" >= "CreatedAt")
+               AND ("LastRepeatAt" IS NULL OR "LastRepeatAt" >= "CreatedAt")),
+    -- A repeat time exists exactly when the alert was repeated
+    CONSTRAINT "CK_WardAlert_Repeat"
+        CHECK (("RepeatCount" = 1) = ("LastRepeatAt" IS NULL))
 );
 
 -- Alert numbers: ALT-1001, ALT-1002, ...

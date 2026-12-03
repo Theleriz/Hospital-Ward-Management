@@ -1,11 +1,11 @@
 // "Назначения" screen (part 3, head nurse): the nurses × wards table, the rule
 // "exactly one primary nurse per ward" as the screen enforces it, what each click sends
-// to the API, how errors are shown, and the journal. The API is a fake fetch.
+// to the API, how errors are shown, the journal and the shift handover. The API is a fake fetch.
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { AssignmentBoard, AssignmentLogEntry } from "./api";
+import type { AssignmentBoard, AssignmentLogEntry, HandoverResult } from "./api";
 import AssignmentsPage from "./AssignmentsPage";
 
 // --- Test data (like db/04_seed.sql) ---------------------------------------------------------
@@ -359,5 +359,145 @@ describe("journal", () => {
     fireEvent.click(cell("Dinara Omarova", "ICU Unit A").primary);
 
     await waitFor(() => expect(screen.getByText("Пересменка")).toBeTruthy());
+  });
+});
+
+// --- Shift handover in one action ---------------------------------------------------------------
+
+describe("shift handover", () => {
+  /** What the server answers: NURSE-05 came on and took every ward, the day shift went off. */
+  function handedOver(): HandoverResult {
+    const after = seedBoard();
+    const nurse = (id: string) => ({ ...NURSES.find((n) => n.nurse_id === id)! });
+    return {
+      came_on: [{ ...nurse("NURSE-05"), status: "Available" }],
+      went_off: ["NURSE-01", "NURSE-04", "NURSE-02"].map((id) => ({ ...nurse(id), status: "OffShift" as const })),
+      wards_changed: 2,
+      alerts_moved: 1,
+      board: after,
+    };
+  }
+
+  async function open(options?: Parameters<typeof server>[0]) {
+    const fake = await show(options);
+    fireEvent.click(screen.getByRole("button", { name: "Пересменка…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Пересменка" });
+    return { fake, dialog };
+  }
+
+  const box = (dialog: HTMLElement, name: string) =>
+    within(dialog).getByRole("checkbox", { name: new RegExp(name) }) as HTMLInputElement;
+
+  it("opens with the nurses who are off shift ticked: they are usually the next shift", async () => {
+    const { dialog } = await open();
+
+    expect(box(dialog, "Saule Bekova").checked).toBe(true);
+    expect(box(dialog, "Aigerim Sadykova").checked).toBe(false);
+    expect(box(dialog, "Dinara Omarova").checked).toBe(false);
+    // The head nurse is not in the list: she or he runs the handover
+    expect(within(dialog).queryByRole("checkbox", { name: /Gulnara Akhmetova/ })).toBeNull();
+  });
+
+  it("says who comes on and who will leave before anything is sent", async () => {
+    const { fake, dialog } = await open();
+
+    expect(dialog.textContent).toContain("Заступают: 1 · уйдут со смены: 3");
+    expect(dialog.textContent).toContain("Aigerim Sadykova, Aliya Nurlanova, Dinara Omarova");
+
+    fireEvent.click(box(dialog, "Aliya Nurlanova"));
+
+    expect(dialog.textContent).toContain("Заступают: 2 · уйдут со смены: 2");
+    expect(fake.changes).toEqual([]);
+  });
+
+  it("sends the incoming nurses and the reason in one request, then shows what changed", async () => {
+    const { fake, dialog } = await open({
+      onChange: () => ({ status: 200, body: handedOver() }),
+    });
+    fireEvent.click(box(dialog, "Aliya Nurlanova"));
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Ночная смена" } });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Передать смену" }));
+
+    const notice = await screen.findByRole("status");
+    expect(fake.changes).toEqual([
+      {
+        method: "POST",
+        url: "/api/assignments/handover",
+        // In the order of the list
+        body: { incoming: ["NURSE-04", "NURSE-05"], reason: "Ночная смена" },
+      },
+    ]);
+    expect(notice.textContent).toContain("Пересменка: заступили Saule Bekova");
+    expect(notice.textContent).toContain("ушли со смены Aigerim Sadykova, Aliya Nurlanova, Dinara Omarova");
+    expect(notice.textContent).toContain("сменилась в 2 палат(ах)");
+    expect(notice.textContent).toContain("1 ожидающих оповещений передано новой смене");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("sends no reason when the field is empty", async () => {
+    const { fake, dialog } = await open({ onChange: () => ({ status: 200, body: handedOver() }) });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Передать смену" }));
+
+    await screen.findByRole("status");
+    expect(fake.changes[0]!.body).toEqual({ incoming: ["NURSE-05"], reason: null });
+  });
+
+  it("reads the table and the journal again after the handover", async () => {
+    const { fake, dialog } = await open({ onChange: () => ({ status: 200, body: handedOver() }) });
+    const readsBefore = fake.reads.length;
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Передать смену" }));
+
+    await screen.findByRole("status");
+    await waitFor(() => expect(fake.reads.length).toBeGreaterThanOrEqual(readsBefore + 2));
+    expect(fake.reads.slice(readsBefore)).toEqual(
+      expect.arrayContaining(["/api/assignments", "/api/assignments/log?limit=50"]),
+    );
+  });
+
+  it("cannot be sent with nobody coming on", async () => {
+    const { fake, dialog } = await open();
+
+    fireEvent.click(box(dialog, "Saule Bekova"));
+
+    const send = within(dialog).getByRole("button", { name: "Передать смену" });
+    expect(send.hasAttribute("disabled") || send.getAttribute("aria-disabled") === "true").toBe(true);
+    fireEvent.click(send);
+    expect(fake.changes).toEqual([]);
+  });
+
+  it("shows the server's refusal inside the dialog and keeps it open", async () => {
+    const { dialog } = await open({
+      onChange: () => ({ status: 404, body: { detail: "Медсестра NURSE-05 не найдена" } }),
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Передать смену" }));
+
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("Медсестра NURSE-05 не найдена");
+    expect(screen.getByRole("dialog", { name: "Пересменка" })).toBeTruthy();
+  });
+
+  it("changes nothing when cancelled", async () => {
+    const { fake, dialog } = await open();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fake.changes).toEqual([]);
+  });
+
+  it("ticks again from the current board each time it opens", async () => {
+    const { dialog } = await open();
+    fireEvent.click(box(dialog, "Aigerim Sadykova"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Пересменка…" }));
+    const again = await screen.findByRole("dialog", { name: "Пересменка" });
+
+    expect(box(again, "Aigerim Sadykova").checked).toBe(false);
+    expect(box(again, "Saule Bekova").checked).toBe(true);
   });
 });

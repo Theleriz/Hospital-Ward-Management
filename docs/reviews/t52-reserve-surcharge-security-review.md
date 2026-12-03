@@ -158,7 +158,7 @@ Shynbulat Kazbek (Kazbekio, 24B032123), Architecture & Security · 2 декаб�
   (`IsActive=false`, остаётся прежний `AddedByNurseID`).
   Доказательство относится к SQL-границе общей роли; HTTP интеграция T-52
   запланирована. В SQL также прошёл вызов самим себя из `OffShift` (вызов
-  `5`), хотя в предложенном потоке решения 21 самовызов исключается.
+  `5`), хотя в предложенном потоке решения 23 самовызов исключается.
 - **Recommended remediation / owner.** Rishat: проверять `HeadNurse` через
   `require_roles`, брать персональный ID из проверенной сессии
   (`user.account_id`) и передавать его как `ActorNurseID`,
@@ -166,7 +166,7 @@ Shynbulat Kazbek (Kazbekio, 24B032123), Architecture & Security · 2 декаб�
   `SET LOCAL ROLE medbase_head_nurse`. Поля запроса описывают цель действия,
   а схему запроса проверять на попытку передать ID автора. В scope проверки
   включить две учётки HeadNurse, 401/403 и тест самовызова при внедрении
-  решения 21. Nurali: предусмотреть аудит деактивации и явно определить,
+  решения 23. Nurali: предусмотреть аудит деактивации и явно определить,
   какой доверенный источник подтверждает SQL-атрибуцию (при общей DB-роли
   PostgreSQL доверяет серверу, устанавливающему контекст).
 
@@ -224,7 +224,7 @@ Shynbulat Kazbek (Kazbekio, 24B032123), Architecture & Security · 2 декаб�
 - **Informational · Business decision required.**
   `db/08_reserve_surcharges.sql:24–40,185–224,262–283,375–406,445–459`;
   [SHA реализации][implementation]. [Резерв][reserve] · [Ранжирование][rank] ·
-  [Вызов][call-write] · [Решения 20–21](../decisions.md)
+  [Вызов][call-write] · [Решения 20 и 23](../decisions.md)
 - **Preconditions / reproduction.** Вызвать `OffShift` сотрудника без
   активной записи резерва. Повторить с активной записью и окном
   `00:00–00:01` при `CalledAt=17:32 UTC`, сохранить произвольный текст

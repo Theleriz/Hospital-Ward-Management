@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdmissionsPage from "./AdmissionsPage";
 import LoginScreen from "./LoginScreen";
@@ -9,6 +9,11 @@ import StaffReviewPage from "./StaffReviewPage";
 import type { ActiveAdmission, PewsAssessment, SimulatorWard, StaffReviewRequest, User, Ward } from "./api";
 
 afterEach(cleanup);
+// HeroUI measures its scroll areas and animates the tab indicator; jsdom has neither API
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  Element.prototype.getAnimations ??= () => [];
+});
 
 type Call = { url: string; method: string; body: unknown };
 function mockApi(handle: (request: Call) => Response) {
@@ -23,6 +28,25 @@ function mockApi(handle: (request: Call) => Response) {
 const unexpected = ({ method, url }: Call): never => { throw new Error(`Unexpected ${method} ${url}`); };
 const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 const set = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+
+// A HeroUI drop-down is a button named by its label (aria-labelledby: value, then label);
+// React Aria keeps a hidden native <select> beside it, which the tests set directly.
+function trigger(label: string): HTMLElement {
+  const found = screen.getAllByRole("button").find((b) => {
+    const ids = (b.getAttribute("aria-labelledby") ?? "").split(" ");
+    return b.getAttribute("aria-haspopup") === "listbox" && document.getElementById(ids[ids.length - 1])?.textContent?.startsWith(label);
+  });
+  if (!found) throw new Error(`No drop-down "${label}"`);
+  return found;
+}
+function dropdown(label: string): HTMLSelectElement {
+  let root = trigger(label).parentElement!;
+  while (!root.querySelector("select")) root = root.parentElement!;
+  return root.querySelector("select")!;
+}
+const findOption = (label: string, name: string | RegExp) =>
+  waitFor(() => within(dropdown(label)).getByRole("option", { name, hidden: true }));
+const mode = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
 
 const adultWard = {
   ward_id: 101, ward_name: "Общая палата", nurse_on_duty: "NURSE-TEST",
@@ -64,13 +88,12 @@ describe("Основные сценарии MedBase", () => {
       return unexpected(call);
     });
     render(<AdmissionsPage />);
-    const wardSelect = screen.getByRole("combobox", { name: "Палата" });
-    await within(wardSelect).findByRole("option", { name: /Детская палата/ });
+    await findOption("Палата", /Детская палата/);
     set(screen.getByLabelText("ФИО"), payload.full_name);
     set(screen.getByLabelText("Дата рождения"), payload.dob);
     set(screen.getByLabelText("Телефон"), "+7 (701) 555-01-99");
-    set(screen.getByLabelText("Пол"), payload.gender);
-    set(wardSelect, String(childWard.ward_id));
+    set(dropdown("Пол"), payload.gender);
+    set(dropdown("Палата"), String(childWard.ward_id));
     fireEvent.click(button("Госпитализировать"));
     expect((await screen.findByRole("status")).textContent).toContain("госпитализирован(а)");
     expect(await screen.findByRole("cell", { name: /Учебная пациентка/ })).toBeTruthy();
@@ -84,7 +107,7 @@ describe("Основные сценарии MedBase", () => {
       return unexpected(call);
     });
     render(<SimulatorPage />);
-    await screen.findByRole("option", { name: "Учебный пациент" });
+    await findOption("Пациент", "Учебный пациент");
     fireEvent.click(screen.getByRole("radio", { name: /^Кнопка вызова/ }));
     fireEvent.click(screen.getByRole("radio", { name: /^HIGH/ }));
     fireEvent.click(button("Создать оповещение"));
@@ -99,15 +122,14 @@ describe("Основные сценарии MedBase", () => {
     const calls = mockApi((call) => call.url === "/api/simulator/wards"
       ? Response.json([adultWard, { ...adultWard, ward_id: 102, ward_name: "Другая палата", patients: [] }]) : unexpected(call));
     render(<SimulatorPage />);
-    fireEvent.click(screen.getByRole("radio", { name: /^NEWS2/ }));
-    const select = screen.getByRole("combobox", { name: "Пациент" }) as HTMLSelectElement;
-    await within(select).findByRole("option", { name: "Учебный пациент" });
-    expect(select.value).toBe("");
+    mode(/^NEWS2/);
+    await findOption("Пациент", "Учебный пациент");
+    expect(dropdown("Пациент").value).toBe("");
     expect(button("Рассчитать приоритет").disabled).toBe(true);
-    set(select, "12");
+    set(dropdown("Пациент"), "12");
     expect(button("Рассчитать приоритет").disabled).toBe(false);
-    set(screen.getByRole("combobox", { name: /^Палата/ }), "102");
-    expect(select.value).toBe("");
+    set(dropdown("Палата"), "102");
+    expect(dropdown("Пациент").value).toBe("");
     expect(button("Рассчитать приоритет").disabled).toBe(true);
     expect(calls.map(({ url }) => url)).toEqual(["/api/simulator/wards"]);
   });
@@ -122,10 +144,9 @@ describe("Основные сценарии MedBase", () => {
       return unexpected(call);
     });
     render(<SimulatorPage />);
-    fireEvent.click(screen.getByRole("radio", { name: /^NEWS2/ }));
-    const select = screen.getByRole("combobox", { name: "Пациент" });
-    await within(select).findByRole("option", { name: "Учебный пациент" });
-    set(select, "12");
+    mode(/^NEWS2/);
+    await findOption("Пациент", "Учебный пациент");
+    set(dropdown("Пациент"), "12");
     fireEvent.click(button("Заполнить учебный пример"));
     fireEvent.click(screen.getByRole("checkbox", { name: "Достоверность учебных измерений подтверждена" }));
     fireEvent.click(button("Рассчитать приоритет"));
@@ -150,14 +171,13 @@ describe("Основные сценарии MedBase", () => {
       return unexpected(call);
     });
     render(<SimulatorPage />);
-    fireEvent.click(screen.getByRole("radio", { name: /^Акушерский MEWS/ }));
-    const ward = screen.getByRole("combobox", { name: "Палата" });
-    await within(ward).findByRole("option", { name: "Общая палата" });
-    set(ward, "101");
-    const status = screen.getByRole("combobox", { name: /^Статус матери/ });
-    set(status, "PREGNANT");
+    mode(/^Акушерский MEWS/);
+    await findOption("Палата", "Общая палата");
+    set(dropdown("Палата"), "101");
+    const status = () => dropdown("Статус матери");
+    set(status(), "PREGNANT");
     expect(screen.queryByLabelText("Дата и время родов")).toBeNull();
-    set(status, "POSTPARTUM");
+    set(status(), "POSTPARTUM");
     const date = screen.getByLabelText<HTMLInputElement>("Дата и время родов");
     expect(date.required).toBe(true);
     const value = "2026-11-29T10:00";
@@ -258,11 +278,8 @@ function show(assessment = classified) {
 }
 
 const calculate = () => screen.getByRole("button", { name: "Рассчитать PEWS" }) as HTMLButtonElement;
-const selectWard = (id = "105") =>
-  fireEvent.change(screen.getByRole("combobox", { name: "Палата" }), { target: { value: id } });
-// The nested hint may also be part of the select's accessible name.
-const patient = () => screen.getByRole("combobox", { name: /^Пациент/ });
-const selectPatient = (id: string) => fireEvent.change(patient(), { target: { value: id } });
+const selectWard = (id = "105") => set(dropdown("Палата"), id);
+const selectPatient = (id: string) => set(dropdown("Пациент"), id);
 
 describe("Детский PEWS", () => {
   it("не даёт рассчитать PEWS без пациента, в том числе после выбора пустой палаты", () => {
@@ -279,10 +296,10 @@ describe("Детский PEWS", () => {
     show();
     selectWard();
     expect(screen.queryByText(/Новорождённый/)).toBeNull();
-    const infantOption = within(patient()).getByRole("option", { name: "Учебный младенец А" });
+    const infantOption = within(dropdown("Пациент")).getByRole("option", { name: "Учебный младенец А", hidden: true });
     selectPatient("10");
     const badge = screen.getByText("Новорождённый · 27 дней");
-    expect(patient().contains(badge)).toBe(false);
+    expect(trigger("Пациент").contains(badge)).toBe(false);
     expect(infantOption.textContent).toBe("Учебный младенец А");
     selectPatient("11");
     expect(screen.queryByText(/Новорождённый/)).toBeNull();
