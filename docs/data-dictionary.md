@@ -124,12 +124,16 @@
 | `EscalatedAt` | `TIMESTAMPTZ` | — | Дата и время эскалации оповещения |
 | `AcknowledgedAt` | `TIMESTAMPTZ` | — | Дата и время подтверждения оповещения |
 | `UpdatedAt` | `TIMESTAMPTZ` | `NOT NULL`, `DEFAULT CURRENT_TIMESTAMP` | Дата и время последнего обновления записи |
+| `RepeatCount` | `INT` | `NOT NULL`, `DEFAULT 1`, `CHECK (RepeatCount >= 1)` | Сколько раз пришёл этот сигнал, пока оповещение открыто (1 — один раз; decisions.md, запись 21) |
+| `LastRepeatAt` | `TIMESTAMPTZ` | | Когда сигнал пришёл последний раз; `NULL`, если не повторялся |
 
 **Правила и ограничения таблицы `WardAlert`:**
 * **`CK_WardAlert_Acknowledged`:** статус `'ACKNOWLEDGED'` устанавливается тогда и только тогда, когда заполнены оба поля `AcknowledgedByNurseID` и `AcknowledgedAt`.
 * **`CK_WardAlert_Escalated`:** поля `EscalatedToNurseID` и `EscalatedAt` заполняются только совместно; при статусе `'ESCALATED'` наличие медсестры эскалации обязательно.
 * **`CK_WardAlert_NoLowEscalation`:** оповещения с приоритетом `'LOW'` не подлежат эскалации (`EscalatedToNurseID` должно оставаться `NULL`).
-* **`CK_WardAlert_Timeline`:** временные метки эскалации (`EscalatedAt`) и подтверждения (`AcknowledgedAt`) не могут быть раньше времени создания оповещения (`CreatedAt`).
+* **`CK_WardAlert_Timeline`:** временные метки эскалации (`EscalatedAt`), подтверждения (`AcknowledgedAt`) и последнего повтора (`LastRepeatAt`) не могут быть раньше времени создания оповещения (`CreatedAt`).
+* **`CK_WardAlert_RepeatCount`, `CK_WardAlert_Repeat`:** счётчик повторов не меньше 1; время повтора заполнено тогда и только тогда, когда счётчик больше 1.
+* **Повторный сигнал:** `sp_RaiseAlert` не создаёт новое оповещение на тот же сигнал (палата, пациент, источник, приоритет), пока оповещение открыто и с последнего сигнала прошло не больше 2 минут: увеличивает `RepeatCount` (decisions.md, запись 21).
 * **Генерация ID и целостность связей:** значение `AlertID` по умолчанию формируется как `'ALT-'` + следующий номер из последовательности `WardAlert_AlertNo_seq` (начиная с `1001`); все внешние ключи таблицы используют `ON DELETE RESTRICT`.
 * **`IX_WardAlert_Status_Created`:** составной индекс по `(Status, CreatedAt)` для быстрого поиска просроченных неподтверждённых оповещений.
 
@@ -228,3 +232,16 @@
 Проверки очереди и детской палаты в интерфейсе описаны в [отчёте по фронтенду](testing/frontend-test-report.md). Права и ограничения БД подтверждаются отдельно SQL- и backend-тестами.
 
 Источники: [схема](../db/01_schema.sql), [миграция PEWS](../db/migrations/20261125_pews_pediatric_ward_types.sql), [миграция заявок](../db/migrations/20261124_staff_review_requests.sql), [защита входа](../db/06_login_security.sql), [бейджи](../db/07_badges.sql).
+
+## 12. Дежурный резерв, вызовы вне смены и доплаты (T-52)
+
+| Объект | Ключевые поля | Правила и назначение |
+|---|---|---|
+| `NurseReserve` | `ReserveID SERIAL` (PK), `NurseID`, `Specialty`, `ShiftWindow`, `PriorityOrder`, `IsActive`, `AddedByNurseID`, `Notes`, `CreatedAt`, `UpdatedAt` | Реестр дежурного резерва медсестёр; частичный уникальный индекс `UX_NurseReserve_OneActivePerNurse` разрешает не более одной активной записи на медсестру. |
+| `SurchargeRule` | `RuleCode VARCHAR(30)` (PK), `RuleName`, `CalloutType`, `HourlyBaseRate`, `RateMultiplier`, `FlatBonus`, `IsActive`, `Description` | Справочник тарифов и коэффициентов доплат (`EMERGENCY_CALLOUT`, `NIGHT_SHIFT`, `WEEKEND_HOLIDAY`, `ICU_CRITICAL`). |
+| `OffShiftCallout` | `CalloutID SERIAL` (PK), `NurseID`, `WardID`, `ReserveID`, `CalloutType`, `Reason`, `Status`, `CalledByNurseID`, `CalledAt`, `CompletedAt`, `WorkedHours` | Журнал вызовов медсестёр со статусом `OffShift`; допускает не более одного активного (`ACTIVE`) вызова на медсестру одновременно. |
+| `SurchargeLog` | `SurchargeID BIGSERIAL` (PK), `CalloutID` (UNIQUE), `NurseID`, `RuleCode`, `BaseAmount`, `BonusAmount`, `TotalSurcharge`, `CalculationNote`, `ApprovedByNurseID`, `CreatedAt` | Неизменяемый (*append-only*) журнал начисленных доплат; триггер `TR_SurchargeLog_AppendOnly` блокирует `UPDATE` и `DELETE`. |
+| `vw_NurseReserveRoster` | `ReserveID`, `NurseID`, `NurseName`, `Role`, `NurseStatus`, `Specialty`, `ShiftWindow`, `PriorityOrder` | Представление активного состава резерва без хэшей PIN и данных пациентов. |
+| `vw_NurseSurchargeSummary` | `SurchargeID`, `CalloutID`, `NurseID`, `NurseName`, `WardID`, `WardName`, `CalloutType`, `WorkedHours`, `RuleCode`, `RuleName`, `RateMultiplier`, `BaseAmount`, `BonusAmount`, `TotalSurcharge`, `ApprovedByNurseID`, `CreatedAt` | Сводный отчёт старшей медсестры по начисленным доплатам за вызовы вне смены. |
+
+Источники: [схема](../db/01_schema.sql), [миграция PEWS](../db/migrations/20261125_pews_pediatric_ward_types.sql), [миграция заявок](../db/migrations/20261124_staff_review_requests.sql), [защита входа](../db/06_login_security.sql), [бейджи](../db/07_badges.sql), [резерв и доплаты](../db/08_reserve_surcharges.sql).

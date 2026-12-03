@@ -8,7 +8,7 @@ procedure re-checks the choice. Turned off by MEDBASE_SIMULATOR_ENABLED=false.
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from psycopg import Connection
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -161,6 +161,9 @@ class MaternalMewsAssessmentInput(BaseModel):
 class RaisedAlert(BaseModel):
     alert_id: str
     assigned_nurse_id: str | None
+    # More than 1: the same signal came again while the alert was open, so no new
+    # alert was created (sp_RaiseAlert, decisions.md record 21)
+    repeat_count: int = 1
 
 
 DEFAULT_DESCRIPTIONS = {
@@ -209,8 +212,24 @@ def list_wards(conn: Connection = Depends(service_db)) -> list[SimulatorWard]:
     ]
 
 
-@router.post("/alerts", status_code=status.HTTP_201_CREATED)
-def raise_alert(body: DeviceAlert, conn: Connection = Depends(service_db)) -> RaisedAlert:
+REPEAT_RESPONSE = {200: {"description": "The same signal again: the open alert was counted, not duplicated"}}
+
+
+def created_or_repeated(response: Response, alert: RaisedAlert) -> None:
+    """201 for a new alert, 200 when an open one was only counted again."""
+    if alert.repeat_count > 1:
+        response.status_code = status.HTTP_200_OK
+
+
+@router.post("/alerts", status_code=status.HTTP_201_CREATED, responses=REPEAT_RESPONSE)
+def raise_device_alert(body: DeviceAlert, response: Response, conn: Connection = Depends(service_db)) -> RaisedAlert:
+    alert = raise_alert(body, conn)
+    created_or_repeated(response, alert)
+    return alert
+
+
+def raise_alert(body: DeviceAlert, conn: Connection) -> RaisedAlert:
+    """Create the alert with the ward's nurse, or count a repeat of the open one."""
     if conn.execute('SELECT 1 FROM "Ward" WHERE "WardID" = %s', (body.ward_id,)).fetchone() is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Палата {body.ward_id} не найдена")
     if body.patient_id is not None:
@@ -231,7 +250,12 @@ def raise_alert(body: DeviceAlert, conn: Connection = Depends(service_db)) -> Ra
             (body.ward_id, body.patient_id, body.source, body.priority, description, nurse),
         ).fetchone()
 
-    return RaisedAlert(alert_id=row[0], assigned_nurse_id=nurse)
+    alert_id = row[0]
+    # A repeat keeps the nurse of the open alert, who may differ from today's choice
+    assigned, repeats = conn.execute(
+        'SELECT "AssignedNurseID", "RepeatCount" FROM "WardAlert" WHERE "AlertID" = %s', (alert_id,)
+    ).fetchone()
+    return RaisedAlert(alert_id=alert_id, assigned_nurse_id=assigned, repeat_count=repeats)
 
 
 @router.post("/assess-vitals")
@@ -323,8 +347,10 @@ class News2AlertResponse(RaisedAlert):
     assessment: dict
 
 
-@router.post("/alerts/from-vitals", status_code=status.HTTP_201_CREATED)
-def raise_news2_alert(body: News2AlertInput, conn: Connection = Depends(service_db)) -> News2AlertResponse:
+@router.post("/alerts/from-vitals", status_code=status.HTTP_201_CREATED, responses=REPEAT_RESPONSE)
+def raise_news2_alert(
+    body: News2AlertInput, response: Response, conn: Connection = Depends(service_db)
+) -> News2AlertResponse:
     """No client-supplied priority; reuse the existing creation/assignment path."""
     if body.vitals.mode != "NEWS2":
         raise HTTPException(status_code=422, detail="Automatic creation requires mode NEWS2")
@@ -348,5 +374,6 @@ def raise_news2_alert(body: News2AlertInput, conn: Connection = Depends(service_
     created = raise_alert(
         DeviceAlert(ward_id=body.ward_id, patient_id=body.patient_id,
                     source="MONITOR", priority=assessment["priority"], description=description), conn)
+    created_or_repeated(response, created)
     return News2AlertResponse(alert_id=created.alert_id, assigned_nurse_id=created.assigned_nurse_id,
-                              assessment=assessment)
+                              repeat_count=created.repeat_count, assessment=assessment)

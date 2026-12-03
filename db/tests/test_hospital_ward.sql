@@ -797,10 +797,14 @@ CALL pg_temp.expect_true('throttled login does not reveal unknown badges', $q$
     FROM fn_LoginStaff('UNKNOWN-SQL', '0000', 5, 300) $q$);
 
 DO $$ BEGIN
-    FOR i IN 1..4 LOOP
+    FOR i IN 1..3 LOOP
         PERFORM * FROM fn_LoginStaff('UNKNOWN-SQL', '0000', 5, 300);
     END LOOP;
 END $$;
+
+CALL pg_temp.expect_true('the fifth failure returns LOCKED and the full retry interval', $q$
+    SELECT "Outcome" = 'LOCKED' AND "RetryAfter" = 300 AND "AccountID" IS NULL
+    FROM fn_LoginStaff('UNKNOWN-SQL', '0000', 5, 300) $q$);
 
 CALL pg_temp.expect_true('five failures persist and block subsequent requests', $q$
     SELECT "Outcome" = 'LOCKED' AND "RetryAfter" BETWEEN 1 AND 300
@@ -909,8 +913,9 @@ CALL pg_temp.expect_true('Ward 101 still has exactly one primary nurse (NURSE-02
                    WHERE "WardID" = 101 AND "NurseID" = 'NURSE-01' AND NOT "IsPrimary") $q$);
 
 -- Existing alerts stay with NURSE-01; new alerts route to the new primary nurse NURSE-02
+-- (a call button: the open MONITOR/HIGH alert of patient 1 would only be counted, section 14)
 CALL pg_temp.expect_ok('new alert in Ward 101 goes to new primary nurse NURSE-02', $q$
-    CALL sp_RaiseAlert(101, 1, 'MONITOR', 'HIGH', 'Post-handoff alert', 'NURSE-02', NULL) $q$);
+    CALL sp_RaiseAlert(101, 1, 'CALL_BUTTON', 'HIGH', 'Post-handoff alert', 'NURSE-02', NULL) $q$);
 
 CALL pg_temp.expect_true('seed ALT-1001 stayed with NURSE-01 while new alert went to NURSE-02', $q$
     SELECT (SELECT "AssignedNurseID" FROM "WardAlert" WHERE "AlertID" = 'ALT-1001') = 'NURSE-01'
@@ -958,6 +963,213 @@ CALL pg_temp.expect_error('NurseAssignmentLog is append-only (UPDATE blocked)', 
 CALL pg_temp.expect_error('NurseAssignmentLog is append-only (DELETE blocked)', $q$
     DELETE FROM "NurseAssignmentLog" WHERE "LogID" = 1 $q$,
     'NurseAssignmentLog is append-only: DELETE%');
+
+-- -----------------------------------------------------------------------------
+-- 14. On-call reserve, off-shift callouts & surcharge system (T-52)
+-- -----------------------------------------------------------------------------
+CALL pg_temp.expect_true('seed: 4 surcharge rules, 2 active reserve nurses, 1 historical callout & surcharge', $q$
+    SELECT (SELECT COUNT(*) FROM "SurchargeRule") = 4
+       AND (SELECT COUNT(*) FROM "NurseReserve" WHERE "IsActive") = 2
+       AND (SELECT COUNT(*) FROM "OffShiftCallout") = 1
+       AND (SELECT COUNT(*) FROM "SurchargeLog") = 1 $q$);
+
+-- Reserve ranking: OffShift NURSE-05 ranks #1 ahead of Available NURSE-03
+CALL pg_temp.expect_true('reserve ranking: OffShift reserve nurse NURSE-05 ranks #1', $q$
+    SELECT (SELECT "NurseID" FROM fn_GetAvailableReserveNurses('Intensive Care') WHERE "Rank" = 1) = 'NURSE-05' $q$);
+
+-- Head nurse adds NURSE-04 to reserve, then removes her
+CALL pg_temp.expect_ok('head nurse adds NURSE-04 to on-call reserve', $q$
+    CALL sp_AddToNurseReserve('NURSE-04', 'Emergency', '24/7', 3, 'NURSE-10', 'Weekend emergency backup') $q$,
+    'medbase_head_nurse');
+
+CALL pg_temp.expect_true('NURSE-04 appears in active reserve roster', $q$
+    SELECT EXISTS (SELECT 1 FROM "vw_NurseReserveRoster" WHERE "NurseID" = 'NURSE-04' AND "Specialty" = 'Emergency') $q$);
+
+CALL pg_temp.expect_ok('head nurse removes NURSE-04 from on-call reserve', $q$
+    CALL sp_RemoveFromNurseReserve('NURSE-04', 'NURSE-10') $q$,
+    'medbase_head_nurse');
+
+-- Off-shift callout validation & workflow
+CALL pg_temp.expect_error('cannot call out a nurse who is already on shift (NURSE-01 Available)', $q$
+    CALL sp_CallOutOffShiftNurse('NURSE-01', 101, 'EMERGENCY_CALLOUT', 'Already on shift', 'NURSE-10', TRUE, NULL) $q$,
+    'Nurse NURSE-01 is already on shift%');
+
+CALL pg_temp.expect_ok('head nurse calls out OffShift reserve nurse NURSE-05 to Ward 101', $q$
+    CALL sp_CallOutOffShiftNurse('NURSE-05', 101, 'EMERGENCY_CALLOUT', 'ICU surge support', 'NURSE-10', TRUE, NULL) $q$,
+    'medbase_head_nurse');
+
+CALL pg_temp.expect_true('called-out NURSE-05 is now Available, assigned to Ward 101, and callout #2 is ACTIVE', $q$
+    SELECT (SELECT "Status" FROM "Nurse" WHERE "NurseID" = 'NURSE-05') = 'Available'
+       AND EXISTS (SELECT 1 FROM "NurseAssignment"
+                   WHERE "NurseID" = 'NURSE-05' AND "WardID" = 101 AND NOT "IsPrimary")
+       AND (SELECT "Status" = 'ACTIVE' AND "ReserveID" = 1
+            FROM "OffShiftCallout" WHERE "CalloutID" = 2) $q$);
+
+-- Surcharge accrual & append-only checks
+CALL pg_temp.expect_error('surcharge accrual rejects non-positive WorkedHours', $q$
+    CALL sp_CompleteCalloutAndAccrueSurcharge(2, 0, 'RULE-EMERG', 'NURSE-10', NULL) $q$,
+    'WorkedHours must be greater than 0%');
+
+CALL pg_temp.expect_ok('head nurse completes callout #2 (4.0 h) and accrues surcharge under RULE-EMERG', $q$
+    CALL sp_CompleteCalloutAndAccrueSurcharge(2, 4.0, 'RULE-EMERG', 'NURSE-10', NULL) $q$,
+    'medbase_head_nurse');
+
+CALL pg_temp.expect_true('callout #2 is COMPLETED and surcharge is 8000.00 KZT (5000 base + 3000 bonus)', $q$
+    SELECT (SELECT "Status" = 'COMPLETED' AND "WorkedHours" = 4.00 FROM "OffShiftCallout" WHERE "CalloutID" = 2)
+       AND (SELECT "BaseAmount" = 5000.00 AND "BonusAmount" = 3000.00 AND "TotalSurcharge" = 8000.00
+            FROM "SurchargeLog" WHERE "CalloutID" = 2) $q$);
+
+CALL pg_temp.expect_error('cannot accrue surcharge twice for an already completed callout', $q$
+    CALL sp_CompleteCalloutAndAccrueSurcharge(2, 4.0, 'RULE-EMERG', 'NURSE-10', NULL) $q$,
+    'Callout ID 2 is not ACTIVE%');
+
+CALL pg_temp.expect_error('SurchargeLog is append-only (UPDATE blocked)', $q$
+    UPDATE "SurchargeLog" SET "TotalSurcharge" = 99999.00 WHERE "SurchargeID" = 1 $q$,
+    'SurchargeLog is append-only: UPDATE%');
+
+CALL pg_temp.expect_error('SurchargeLog is append-only (DELETE blocked)', $q$
+    DELETE FROM "SurchargeLog" WHERE "SurchargeID" = 1 $q$,
+    'SurchargeLog is append-only: DELETE%');
+
+-- Role permissions on T-52 objects
+CALL pg_temp.expect_ok('ward nurse can read active reserve roster and surcharge rules', $q$
+    SELECT 1 FROM "vw_NurseReserveRoster", "SurchargeRule" LIMIT 1 $q$,
+    'medbase_nurse');
+
+CALL pg_temp.expect_error('ward nurse cannot read SurchargeLog', $q$
+    SELECT * FROM "SurchargeLog" $q$,
+    'permission denied%', 'medbase_nurse');
+
+CALL pg_temp.expect_error('ward nurse cannot call out off-shift nurses', $q$
+    CALL sp_CallOutOffShiftNurse('NURSE-05', 101, 'EMERGENCY_CALLOUT', 'Unauthorized', 'NURSE-01', FALSE, NULL) $q$,
+    'permission denied%', 'medbase_nurse');
+
+CALL pg_temp.expect_error('public staff cannot read reserve roster', $q$
+    SELECT * FROM "vw_NurseReserveRoster" $q$,
+    'permission denied%', 'medbase_public_staff');
+
+-- -----------------------------------------------------------------------------
+-- 15. Repeated signal is one alert (decisions.md, record 21)
+-- -----------------------------------------------------------------------------
+CALL pg_temp.expect_ok('call button in Ward 103 raises a LOW alert', $q$
+    CALL sp_RaiseAlert(103, NULL, 'CALL_BUTTON', 'LOW', 'Repeat test 1', NULL, NULL) $q$);
+
+CALL pg_temp.expect_ok('the same call again is counted (alert service role)', $q$
+    CALL sp_RaiseAlert(103, NULL, 'CALL_BUTTON', 'LOW', 'Repeat test 2', NULL, NULL) $q$,
+    'medbase_alert_service');
+
+CALL pg_temp.expect_ok('and a third time', $q$
+    CALL sp_RaiseAlert(103, NULL, 'CALL_BUTTON', 'LOW', 'Repeat test 3', NULL, NULL) $q$);
+
+CALL pg_temp.expect_true('one open alert, counted 3 times, latest description, journal only CREATED', $q$
+    SELECT (SELECT count(*) FROM "WardAlert"
+            WHERE "WardID" = 103 AND "PatientID" IS NULL AND "Source" = 'CALL_BUTTON'
+              AND "Priority" = 'LOW' AND "Status" <> 'ACKNOWLEDGED') = 1
+       AND (SELECT "RepeatCount" = 3 AND "Description" = 'Repeat test 3' AND "LastRepeatAt" >= "CreatedAt"
+            FROM "WardAlert" WHERE "Description" = 'Repeat test 3')
+       AND (SELECT array_agg(e."EventType" ORDER BY e."EventID")
+            FROM "AlertEvent" e JOIN "WardAlert" a ON a."AlertID" = e."AlertID"
+            WHERE a."Description" = 'Repeat test 3') = ARRAY['CREATED']::VARCHAR[] $q$);
+
+CALL pg_temp.expect_ok('another priority from the same button is a new alert', $q$
+    CALL sp_RaiseAlert(103, NULL, 'CALL_BUTTON', 'HIGH', 'Repeat test HIGH', NULL, NULL) $q$);
+
+CALL pg_temp.expect_true('Ward 103 call button now has two open alerts (LOW and HIGH)', $q$
+    SELECT count(*) = 2 FROM "WardAlert"
+    WHERE "WardID" = 103 AND "Source" = 'CALL_BUTTON' AND "Status" <> 'ACKNOWLEDGED'
+      AND "Description" LIKE 'Repeat test%' $q$);
+
+-- The LOW alert has been quiet for 3 minutes: the next call is a new alert
+UPDATE "WardAlert"
+SET "CreatedAt" = CURRENT_TIMESTAMP - INTERVAL '4 minutes',
+    "LastRepeatAt" = CURRENT_TIMESTAMP - INTERVAL '3 minutes'
+WHERE "Description" = 'Repeat test 3';
+
+CALL pg_temp.expect_ok('the same call after a long pause', $q$
+    CALL sp_RaiseAlert(103, NULL, 'CALL_BUTTON', 'LOW', 'Repeat test after pause', NULL, NULL) $q$);
+
+CALL pg_temp.expect_true('the call after a long pause is a new alert, the old one keeps its count', $q$
+    SELECT (SELECT "RepeatCount" FROM "WardAlert" WHERE "Description" = 'Repeat test after pause') = 1
+       AND (SELECT "RepeatCount" FROM "WardAlert" WHERE "Description" = 'Repeat test 3') = 3 $q$);
+
+CALL pg_temp.expect_error('repeat count below 1 is rejected', $q$
+    UPDATE "WardAlert" SET "RepeatCount" = 0 WHERE "Description" = 'Repeat test 3' $q$,
+    '%CK_WardAlert_RepeatCount%');
+
+CALL pg_temp.expect_error('a repeat count without a repeat time is rejected', $q$
+    UPDATE "WardAlert" SET "LastRepeatAt" = NULL WHERE "Description" = 'Repeat test 3' $q$,
+    '%CK_WardAlert_Repeat"%');
+
+CALL pg_temp.expect_error('a repeat before the alert was created is rejected', $q$
+    UPDATE "WardAlert" SET "LastRepeatAt" = "CreatedAt" - INTERVAL '1 second'
+    WHERE "Description" = 'Repeat test 3' $q$,
+    '%CK_WardAlert_Timeline%');
+
+-- -----------------------------------------------------------------------------
+-- 16. Shift handover in one action: sp_HandOverShift (decisions.md, record 22)
+-- -----------------------------------------------------------------------------
+-- Section 14 called NURSE-05 in from the reserve; her callout is over, she is off shift again
+CALL sp_SetNurseStatus('NURSE-05', 'OffShift');
+
+CALL pg_temp.expect_error('a ward nurse cannot run the handover (no right)', $q$
+    CALL sp_HandOverShift(ARRAY['NURSE-05']::VARCHAR[], 'NURSE-10', NULL, NULL, NULL) $q$,
+    'permission denied%', 'medbase_nurse');
+
+CALL pg_temp.expect_error('the procedure refuses a nurse who is not head nurse', $q$
+    CALL sp_HandOverShift(ARRAY['NURSE-05']::VARCHAR[], 'NURSE-01', NULL, NULL, NULL) $q$,
+    'Only a HeadNurse can hand over the shift%');
+
+CALL pg_temp.expect_error('handover needs an incoming nurse', $q$
+    CALL sp_HandOverShift(ARRAY[]::VARCHAR[], 'NURSE-10', NULL, NULL, NULL) $q$,
+    'Shift handover needs at least one incoming nurse%');
+
+CALL pg_temp.expect_error('handover refuses an unknown nurse', $q$
+    CALL sp_HandOverShift(ARRAY['NURSE-05', 'NURSE-99']::VARCHAR[], 'NURSE-10', NULL, NULL, NULL) $q$,
+    'Nurse NURSE-99 does not exist%', 'medbase_head_nurse');
+
+CALL pg_temp.expect_true('the refused handover changed nothing: NURSE-05 is still off shift', $q$
+    SELECT "Status" = 'OffShift' FROM "Nurse" WHERE "NurseID" = 'NURSE-05' $q$);
+
+CALL pg_temp.expect_ok('head nurse hands the shift over to NURSE-05', $q$
+    CALL sp_HandOverShift(ARRAY['NURSE-05']::VARCHAR[], 'NURSE-10', 'Night shift', NULL, NULL) $q$,
+    'medbase_head_nurse');
+
+CALL pg_temp.expect_true('NURSE-05 came on and is the only primary nurse of every ward', $q$
+    SELECT (SELECT "Status" FROM "Nurse" WHERE "NurseID" = 'NURSE-05') = 'Available'
+       AND NOT EXISTS (SELECT 1 FROM "Ward" w
+                       WHERE (SELECT count(*) FROM "NurseAssignment" x
+                              WHERE x."WardID" = w."WardID" AND x."IsPrimary") <> 1)
+       AND NOT EXISTS (SELECT 1 FROM "NurseAssignment" WHERE "IsPrimary" AND "NurseID" <> 'NURSE-05') $q$);
+
+CALL pg_temp.expect_true('the outgoing shift went off; the head nurse stayed on', $q$
+    SELECT NOT EXISTS (SELECT 1 FROM "Nurse"
+                       WHERE "Status" <> 'OffShift' AND "NurseID" NOT IN ('NURSE-05', 'NURSE-10'))
+       AND (SELECT "Status" FROM "Nurse" WHERE "NurseID" = 'NURSE-10') <> 'OffShift' $q$);
+
+CALL pg_temp.expect_true('every waiting alert is with NURSE-05 now, and its journal says so', $q$
+    SELECT NOT EXISTS (SELECT 1 FROM "WardAlert"
+                       WHERE "Status" = 'PENDING' AND "AssignedNurseID" IS DISTINCT FROM 'NURSE-05')
+       AND EXISTS (SELECT 1 FROM "AlertEvent" e JOIN "WardAlert" a ON a."AlertID" = e."AlertID"
+                   WHERE a."Description" = 'Repeat test after pause'
+                     AND e."EventType" = 'ASSIGNED' AND e."NurseID" = 'NURSE-05') $q$);
+
+CALL pg_temp.expect_true('every change of a primary nurse is in the assignment journal, by the head nurse', $q$
+    SELECT count(*) >= 1 AND bool_and("Action" = 'ASSIGN_PRIMARY' AND "NurseID" = 'NURSE-05'
+                                     AND "ChangedByNurseID" = 'NURSE-10')
+    FROM "NurseAssignmentLog" WHERE "Reason" = 'Night shift' $q$);
+
+DO $$
+DECLARE
+    v_Wards INT;
+    v_Alerts INT;
+BEGIN
+    CALL sp_HandOverShift(ARRAY['NURSE-05']::VARCHAR[], 'NURSE-10', 'Second handover', v_Wards, v_Alerts);
+    IF v_Wards <> 0 OR v_Alerts <> 0 THEN
+        RAISE EXCEPTION 'FAIL  repeated handover changed % ward(s) and % alert(s)', v_Wards, v_Alerts;
+    END IF;
+    RAISE INFO 'PASS  repeated handover with the same shift changes nothing (0 wards, 0 alerts)';
+END;
+$$;
 
 DO $$ BEGIN RAISE INFO 'ALL TESTS PASSED'; END $$;
 ROLLBACK;
