@@ -2,8 +2,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-async function loadApi(search: string) {
-  window.history.replaceState(null, "", `/${search}`);
+async function loadApi(addressSuffix: string) {
+  window.history.replaceState(null, "", `/${addressSuffix}`);
   vi.resetModules();
   return import("./api");
 }
@@ -19,12 +19,17 @@ function fakeFetch(status = 200) {
 afterEach(() => window.history.replaceState(null, "", "/"));
 
 describe("fetchSummary", () => {
-  it("sends the screen token from /?screen=… as X-Board-Screen", async () => {
+  it.each([
+    "#screen=corridor-2nd-floor",
+    "?screen=corridor-2nd-floor",
+    "?screen=old-token#screen=corridor-2nd-floor",
+  ])("sends the screen token from %s only as a header", async (addressSuffix) => {
     const fetchMock = fakeFetch();
-    const api = await loadApi("?screen=corridor-2nd-floor");
+    const api = await loadApi(addressSuffix);
 
     await api.fetchSummary();
 
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/board/summary");
     expect(fetchMock.mock.calls[0]![1]?.headers).toEqual({ "X-Board-Screen": "corridor-2nd-floor" });
   });
 
