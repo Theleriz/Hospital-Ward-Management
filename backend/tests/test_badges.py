@@ -10,6 +10,7 @@ Rules:
 import psycopg
 import pytest
 
+from app.config import settings
 from tests.conftest import ADMIN_URL, ADMISSIONS, HEAD_NURSE, NURSE, PUBLIC_STAFF, login
 
 pytestmark = pytest.mark.usefixtures("seed_data")
@@ -91,8 +92,6 @@ def test_reissue_of_unknown_or_inactive_person_is_404(client, person):
 
 @pytest.fixture
 def demo_badge_login(monkeypatch):
-    from app.config import settings
-
     monkeypatch.setattr(settings, "demo_badge_login", True)
 
 
@@ -133,7 +132,14 @@ def test_demo_mode_refuses_a_reissued_badge(client):
 
 
 @pytest.mark.usefixtures("demo_badge_login")
-def test_demo_mode_guessing_badges_still_locks(client):
-    for _ in range(5):
-        assert client.post("/api/auth/login", json={"badge_id": "BADGE-0000"}).status_code == 401
-    assert client.post("/api/auth/login", json={"badge_id": "BADGE-0000"}).status_code == 429
+@pytest.mark.parametrize("max_failures, lockout_seconds", [(5, 300), (2, 17)])
+def test_demo_mode_guessing_badges_still_locks(client, monkeypatch, max_failures, lockout_seconds):
+    monkeypatch.setattr(settings, "login_max_failures", max_failures)
+    monkeypatch.setattr(settings, "login_lockout_seconds", lockout_seconds)
+    account = {"badge_id": "BADGE-0000"}
+    for _ in range(max_failures - 1):
+        assert client.post("/api/auth/login", json=account).status_code == 401
+    locked = client.post("/api/auth/login", json=account)
+    assert locked.status_code == 429
+    assert locked.headers["Retry-After"] == str(lockout_seconds)
+    assert client.post("/api/auth/login", json=account).status_code == 429
