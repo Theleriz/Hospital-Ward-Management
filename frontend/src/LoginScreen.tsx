@@ -20,7 +20,7 @@ const POINTS = [
 export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void }) {
   const [badgeId, setBadgeId] = useState("");
   const [pin, setPin] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; locked: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [badgeOnly, setBadgeOnly] = useState(false);
@@ -40,7 +40,16 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
       try {
         onLogin(await login(badge.trim(), withPin));
       } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Сервер недоступен");
+        if (!(err instanceof ApiError)) {
+          setError({ message: "Сервер недоступен", locked: false });
+        } else if (err.status === 401) {
+          const message = withPin === null
+            ? "Неверный бейдж. Повторите попытку."
+            : "Вы ввели логин или пароль неправильно. Повторите попытку.";
+          setError({ message, locked: false });
+        } else {
+          setError({ message: err.message, locked: err.status === 429 });
+        }
         setPin("");
         (withPin === null ? badgeRef : pinRef).current?.focus();
       } finally {
@@ -180,10 +189,11 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
             )}
 
             {error && (
-              <Alert status="danger" role="alert">
+              <Alert status={error.locked ? "warning" : "danger"} role="alert">
                 <Alert.Indicator />
                 <Alert.Content>
-                  <Alert.Description>{error}</Alert.Description>
+                  {error.locked && <Alert.Title>Вход временно заблокирован</Alert.Title>}
+                  <Alert.Description>{error.message}</Alert.Description>
                 </Alert.Content>
               </Alert>
             )}

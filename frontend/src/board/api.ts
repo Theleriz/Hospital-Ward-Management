@@ -30,8 +30,9 @@ export type BoardSummary = {
 /** The screen is not on the list of allowed networks or known screens */
 export class NotAllowedError extends Error {}
 
-// A known screen outside the internal network opens the board as /?screen=<token>
-const screenToken = new URLSearchParams(window.location.search).get("screen");
+// The fragment stays in the browser. Keep existing screen bookmarks working.
+const screenToken = new URLSearchParams(window.location.hash.slice(1)).get("screen")
+  ?? new URLSearchParams(window.location.search).get("screen");
 
 const TIMEOUT_MS = 3000;
 

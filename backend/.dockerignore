@@ -2,3 +2,23 @@
 __pycache__
 .pytest_cache
 tests
+
+# Local environment and secrets at any depth in this build context
+**/.env
+**/.env.*
+**/.secrets
+**/secrets
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.pk8
+**/*.private.pem
+**/*-key.pem
+**/*_key.pem
+**/key.pem
+**/privkey*.pem
+**/private*.pem
+**/id_rsa
+**/id_ecdsa
+**/id_ed25519
+**/id_dsa
