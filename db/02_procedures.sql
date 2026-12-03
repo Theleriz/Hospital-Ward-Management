@@ -168,7 +168,11 @@ $$;
 -- The backend chooses the nurse; the procedure re-checks that the choice is
 -- valid (decisions.md, record 5). p_NurseID may be NULL when nobody in the ward
 -- is on shift: such an alert is left for escalation.
--- Returns the new alert number in p_AlertID.
+-- The same signal again (same ward, patient, source and priority) while the alert
+-- is open and within 2 minutes of its last signal is not a new alert: the open
+-- alert is counted ("RepeatCount") and keeps its nurse, so the post shows one
+-- card and sounds once (decisions.md, record 21).
+-- Returns the alert number in p_AlertID (the open one for a repeat).
 --------------------------------------------------------------------------------
 CREATE OR REPLACE PROCEDURE sp_RaiseAlert(
     p_WardID INT,
@@ -185,6 +189,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_NurseStatus VARCHAR(20);
+    v_OpenAlertID VARCHAR(20);
 BEGIN
     -- 1. Verify Ward existence
     PERFORM 1 FROM "Ward" WHERE "WardID" = p_WardID;
@@ -222,7 +227,40 @@ BEGIN
         END IF;
     END IF;
 
-    -- 4. Create the alert (the trigger logs CREATED and ASSIGNED)
+    -- 4. A repeat of an open alert only counts it. The lock makes two devices that
+    --    send the same signal at the same moment wait for each other, so they
+    --    cannot both miss the open alert and create two.
+    PERFORM pg_advisory_xact_lock(
+        hashtext(format('sp_RaiseAlert:%s:%s:%s:%s', p_WardID, p_PatientID, p_Source, p_Priority)));
+
+    SELECT "AlertID" INTO v_OpenAlertID
+    FROM "WardAlert"
+    WHERE "WardID" = p_WardID
+      AND "PatientID" IS NOT DISTINCT FROM p_PatientID
+      AND "Source" = p_Source
+      AND "Priority" = p_Priority
+      AND "Status" <> 'ACKNOWLEDGED'
+      AND COALESCE("LastRepeatAt", "CreatedAt") >= CURRENT_TIMESTAMP - INTERVAL '2 minutes'
+    ORDER BY "CreatedAt" DESC
+    LIMIT 1
+    FOR UPDATE;
+
+    IF FOUND THEN
+        UPDATE "WardAlert"
+        SET "RepeatCount" = "RepeatCount" + 1,
+            -- clock time: a parallel call waited on the lock and may have started
+            -- before the open alert was created
+            "LastRepeatAt" = GREATEST(clock_timestamp(), "CreatedAt"),
+            "Description" = COALESCE(p_Description, "Description"),
+            "UpdatedAt" = CURRENT_TIMESTAMP
+        WHERE "AlertID" = v_OpenAlertID;
+
+        p_AlertID := v_OpenAlertID;
+        RAISE NOTICE 'Alert % repeated in Ward ID %.', p_AlertID, p_WardID;
+        RETURN;
+    END IF;
+
+    -- 5. Create the alert (the trigger logs CREATED and ASSIGNED)
     INSERT INTO "WardAlert" ("WardID", "PatientID", "Source", "Priority", "Description", "AssignedNurseID")
     VALUES (p_WardID, p_PatientID, p_Source, p_Priority, p_Description, p_NurseID)
     RETURNING "AlertID" INTO p_AlertID;
@@ -869,5 +907,108 @@ BEGIN
     );
 
     RAISE NOTICE 'Auto-assigned primary nurse % to Ward ID %.', p_AssignedNurseID, p_WardID;
+END;
+$$;
+
+--------------------------------------------------------------------------------
+-- Procedure 13: sp_HandOverShift (shift handover in one action)
+-- The head nurse names the nurses of the incoming shift:
+--   1. they come on shift (OffShift -> Available; Busy stays Busy);
+--   2. every ward whose primary nurse is not in the incoming shift gets one who is:
+--      a nurse who already works in the ward first, then the one with the fewest
+--      wards so far; each change goes to "NurseAssignmentLog" via sp_AssignWardNurse;
+--   3. alerts still waiting (PENDING) for a nurse who is leaving go to the ward's
+--      new primary nurse (the trigger logs ASSIGNED);
+--   4. everyone else on shift goes off, except the head nurse doing the handover.
+-- All or nothing: one transaction. Returns how many wards changed their primary
+-- nurse and how many alerts moved (decisions.md, record 22).
+--------------------------------------------------------------------------------
+CREATE OR REPLACE PROCEDURE sp_HandOverShift(
+    p_IncomingNurseIDs VARCHAR[],
+    p_ChangedByNurseID VARCHAR,
+    p_Reason TEXT DEFAULT NULL,
+    INOUT p_WardsChanged INT DEFAULT 0,
+    INOUT p_AlertsMoved INT DEFAULT 0
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_ActorRole VARCHAR(20);
+    v_Unknown VARCHAR(20);
+    v_Ward RECORD;
+    v_NewPrimaryID VARCHAR(20);
+    v_Reason TEXT := COALESCE(NULLIF(btrim(p_Reason), ''), 'Shift handover');
+BEGIN
+    p_WardsChanged := 0;
+    p_AlertsMoved := 0;
+
+    IF p_IncomingNurseIDs IS NULL OR cardinality(p_IncomingNurseIDs) = 0 THEN
+        RAISE EXCEPTION 'Shift handover needs at least one incoming nurse.';
+    END IF;
+
+    SELECT "Role" INTO v_ActorRole FROM "Nurse" WHERE "NurseID" = p_ChangedByNurseID;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Nurse % does not exist.', p_ChangedByNurseID;
+    END IF;
+    IF v_ActorRole <> 'HeadNurse' THEN
+        RAISE EXCEPTION 'Only a HeadNurse can hand over the shift (got %).', v_ActorRole;
+    END IF;
+
+    SELECT id INTO v_Unknown
+    FROM unnest(p_IncomingNurseIDs) AS id
+    WHERE NOT EXISTS (SELECT 1 FROM "Nurse" WHERE "NurseID" = id)
+    LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION 'Nurse % does not exist.', v_Unknown;
+    END IF;
+
+    -- 1. The incoming shift comes on
+    UPDATE "Nurse" SET "Status" = 'Available'
+    WHERE "NurseID" = ANY (p_IncomingNurseIDs) AND "Status" = 'OffShift';
+
+    -- 2. A primary nurse from the incoming shift in every ward
+    FOR v_Ward IN
+        SELECT w."WardID", x."NurseID" AS "PrimaryID"
+        FROM "Ward" w
+        LEFT JOIN "NurseAssignment" x ON x."WardID" = w."WardID" AND x."IsPrimary"
+        ORDER BY w."WardID"
+    LOOP
+        CONTINUE WHEN v_Ward."PrimaryID" = ANY (p_IncomingNurseIDs);
+
+        SELECT n."NurseID" INTO v_NewPrimaryID
+        FROM "Nurse" n
+        WHERE n."NurseID" = ANY (p_IncomingNurseIDs)
+        ORDER BY EXISTS (SELECT 1 FROM "NurseAssignment" a
+                         WHERE a."NurseID" = n."NurseID" AND a."WardID" = v_Ward."WardID") DESC,
+                 (SELECT count(*) FROM "NurseAssignment" a
+                  WHERE a."NurseID" = n."NurseID" AND a."IsPrimary") ASC,
+                 n."Status" = 'Available' DESC,
+                 n."NurseID"
+        LIMIT 1;
+
+        CALL sp_AssignWardNurse(v_Ward."WardID", v_NewPrimaryID, TRUE, p_ChangedByNurseID, v_Reason);
+        p_WardsChanged := p_WardsChanged + 1;
+    END LOOP;
+
+    -- 3. Waiting alerts follow the ward to its new primary nurse
+    UPDATE "WardAlert" a
+    SET "AssignedNurseID" = x."NurseID",
+        "UpdatedAt" = CURRENT_TIMESTAMP
+    FROM "NurseAssignment" x
+    WHERE x."WardID" = a."WardID" AND x."IsPrimary"
+      AND a."Status" = 'PENDING'
+      AND (a."AssignedNurseID" IS NULL OR NOT (a."AssignedNurseID" = ANY (p_IncomingNurseIDs)));
+    GET DIAGNOSTICS p_AlertsMoved = ROW_COUNT;
+
+    -- 4. The outgoing shift goes off
+    UPDATE "Nurse" SET "Status" = 'OffShift'
+    WHERE "Status" <> 'OffShift'
+      AND NOT ("NurseID" = ANY (p_IncomingNurseIDs))
+      AND "NurseID" <> p_ChangedByNurseID;
+
+    RAISE NOTICE 'Shift handed over: % ward(s) changed primary nurse, % alert(s) moved.',
+        p_WardsChanged, p_AlertsMoved;
 END;
 $$;
