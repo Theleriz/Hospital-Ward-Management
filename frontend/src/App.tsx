@@ -16,6 +16,7 @@ import {
   AdmissionsIcon,
   AssignmentsIcon,
   BadgeIcon,
+  LanguageIcon,
   LogoMark,
   LogoutIcon,
   MenuIcon,
@@ -33,6 +34,8 @@ import NursePost from "./NursePost";
 import SimulatorPage from "./SimulatorPage";
 import StaffReviewPage from "./StaffReviewPage";
 import { useTheme } from "./theme";
+import { dateFormat, getLang, setLang, t, type MsgKey } from "./i18n";
+import LanguageSwitch from "./LanguageSwitch";
 import { ScreenSkeleton } from "./ui";
 import WardBoard from "./WardBoard";
 
@@ -44,11 +47,11 @@ type Session = { kind: "checking" } | { kind: "anonymous" } | { kind: "signed-in
 type Page = "admissions" | "post" | "report" | "assignments" | "badges" | "wards" | "simulator" | "reviews";
 
 type PageInfo = {
-  label: string;
+  label: MsgKey;
   icon: ComponentType<{ size?: number }>;
   // Gradient of the section's icon tile and the icon's colour while it is not open
   tint: { tile: string; icon: string };
-  description: (role: Role) => string;
+  description: (role: Role) => MsgKey;
 };
 
 const PAGE_INFO: Record<Page, PageInfo> = {
@@ -187,14 +190,14 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <strong className="truncate text-sm text-white">{user.full_name}</strong>
-        <span className="truncate text-xs text-[var(--sidebar-muted)]">{ROLE_LABELS[user.role]}</span>
+        <span className="truncate text-xs text-[var(--sidebar-muted)]">{t(ROLE_LABELS[user.role])}</span>
       </span>
       <Button
         isIconOnly
         size="sm"
         variant="ghost"
         onPress={toggleTheme}
-        aria-label={theme === "dark" ? "Включить светлую тему" : "Включить тёмную тему"}
+        aria-label={theme === "dark" ? t("Включить светлую тему") : t("Включить тёмную тему")}
         className="text-[var(--sidebar-text)] hover:bg-white/10 hover:text-white"
       >
         {theme === "dark" ? <SunIcon size={18} /> : <MoonIcon size={18} />}
@@ -204,7 +207,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         size="sm"
         variant="ghost"
         onPress={onLogout}
-        aria-label="Выйти"
+        aria-label={t("Выйти")}
         className="text-[var(--sidebar-text)] hover:bg-white/10 hover:text-white"
       >
         <LogoutIcon size={18} />
@@ -223,7 +226,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         </span>
         <div className="flex flex-col leading-tight">
           <strong className="text-base text-white">MedBase</strong>
-          <span className="text-xs text-[var(--sidebar-muted)]">Управление отделением</span>
+          <span className="text-xs text-[var(--sidebar-muted)]">{t("Управление отделением")}</span>
         </div>
       </div>
 
@@ -236,7 +239,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         className="flex min-h-0 w-full items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left text-sm font-normal text-[var(--sidebar-muted)] transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white"
       >
         <SearchIcon size={16} />
-        <span className="flex-1">Поиск и команды</span>
+        <span className="flex-1">{t("Поиск и команды")}</span>
         <Kbd className="bg-white/10 text-[var(--sidebar-text)]">
           <Kbd.Abbr keyValue="ctrl" />
           <Kbd.Content>K</Kbd.Content>
@@ -246,6 +249,12 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       <NavList pages={pages} current={page} onSelect={go} />
 
       <div className="mt-auto flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 px-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sidebar-muted)]">
+            {t("Язык")}
+          </span>
+          <LanguageSwitch tone="sidebar" />
+        </div>
         {userCard}
       </div>
     </>
@@ -265,18 +274,18 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         <Button
           isIconOnly
           variant="ghost"
-          aria-label="Открыть меню"
+          aria-label={t("Открыть меню")}
           onPress={() => setMenuOpen(true)}
           className="text-white hover:bg-white/10"
         >
           <MenuIcon size={20} />
         </Button>
         <LogoMark size={30} />
-        <strong className="flex-1 truncate text-white">{info.label}</strong>
+        <strong className="flex-1 truncate text-white">{t(info.label)}</strong>
         <Button
           isIconOnly
           variant="ghost"
-          aria-label="Поиск и команды"
+          aria-label={t("Поиск и команды")}
           onPress={() => setPaletteOpen(true)}
           className="text-white hover:bg-white/10"
         >
@@ -292,7 +301,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
       <Drawer.Backdrop isOpen={menuOpen} onOpenChange={setMenuOpen}>
         <Drawer.Content placement="left">
           <Drawer.Dialog
-            aria-label="Меню"
+            aria-label={t("Меню")}
             className="flex h-full w-72 max-w-[85vw] flex-col gap-5 bg-[var(--sidebar)] px-4 py-5 text-[var(--sidebar-text)]"
           >
             {sidebar}
@@ -322,10 +331,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             </span>
             <div className="flex flex-col gap-0.5">
               <span className="text-xs font-medium uppercase tracking-wider text-[var(--muted)]">
-                MedBase · {ROLE_LABELS[user.role]}
+                MedBase · {t(ROLE_LABELS[user.role])}
               </span>
-              <h1 className="m-0 text-3xl font-bold tracking-tight text-[var(--text)]">{info.label}</h1>
-              <p className="m-0 text-sm text-[var(--muted)]">{info.description(user.role)}</p>
+              <h1 className="m-0 text-3xl font-bold tracking-tight text-[var(--text)]">{t(info.label)}</h1>
+              <p className="m-0 text-sm text-[var(--muted)]">{t(info.description(user.role))}</p>
             </div>
           </div>
           <Clock />
@@ -353,9 +362,9 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
 
 function NavList({ pages, current, onSelect }: { pages: Page[]; current: Page; onSelect: (page: Page) => void }) {
   return (
-    <nav className="flex flex-col gap-1" aria-label="Разделы">
+    <nav className="flex flex-col gap-1" aria-label={t("Разделы")}>
       <span className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--sidebar-muted)]">
-        Разделы
+        {t("Разделы")}
       </span>
       {pages.map((p) => {
         const { label, icon: NavIcon, tint } = PAGE_INFO[p];
@@ -388,7 +397,7 @@ function NavList({ pages, current, onSelect }: { pages: Page[]; current: Page; o
             >
               <NavIcon size={16} />
             </span>
-            <span>{label}</span>
+            <span>{t(label)}</span>
           </button>
         );
       })}
@@ -429,19 +438,27 @@ function CommandPalette({
   const commands: Command[] = [
     ...pages.map((p) => ({
       id: p,
-      label: PAGE_INFO[p].label,
-      hint: "Перейти",
+      label: t(PAGE_INFO[p].label),
+      hint: t("Перейти"),
       icon: PAGE_INFO[p].icon,
       run: () => onGo(p),
     })),
     {
       id: "theme",
-      label: theme === "dark" ? "Светлая тема" : "Тёмная тема",
-      hint: "Оформление",
+      label: theme === "dark" ? t("Светлая тема") : t("Тёмная тема"),
+      hint: t("Оформление"),
       icon: theme === "dark" ? SunIcon : MoonIcon,
       run: onToggleTheme,
     },
-    { id: "logout", label: "Выйти", hint: "Сессия", icon: LogoutIcon, run: onLogout },
+    {
+      id: "language",
+      // Always offered in the other language, so it can be found by either name
+      label: getLang() === "en" ? "Русский язык" : "English language",
+      hint: t("Язык"),
+      icon: LanguageIcon,
+      run: () => setLang(getLang() === "en" ? "ru" : "en"),
+    },
+    { id: "logout", label: t("Выйти"), hint: t("Сессия"), icon: LogoutIcon, run: onLogout },
   ];
   const needle = query.trim().toLowerCase();
   const shown = commands.filter((c) => !needle || c.label.toLowerCase().includes(needle));
@@ -456,7 +473,7 @@ function CommandPalette({
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={onOpenChange} className="backdrop-blur-sm">
       <Modal.Container placement="top" size="md">
-        <Modal.Dialog aria-label="Поиск и команды" className="overflow-hidden p-0">
+        <Modal.Dialog aria-label={t("Поиск и команды")} className="overflow-hidden p-0">
           <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">
             <span className="text-[var(--muted)]">
               <SearchIcon size={18} />
@@ -480,16 +497,16 @@ function CommandPalette({
                   run(shown[current]);
                 }
               }}
-              placeholder="Раздел или действие…"
-              aria-label="Поиск раздела или действия"
+              placeholder={t("Раздел или действие…")}
+              aria-label={t("Поиск раздела или действия")}
               className="h-9 flex-1 border-0 bg-transparent p-0 text-base text-[var(--text)] shadow-none outline-none focus:shadow-none"
             />
             <Kbd>
               <Kbd.Content>Esc</Kbd.Content>
             </Kbd>
           </div>
-          <ul className="m-0 flex max-h-80 list-none flex-col gap-0.5 overflow-y-auto p-2" role="listbox" aria-label="Команды">
-            {shown.length === 0 && <li className="px-3 py-6 text-center text-sm text-[var(--muted)]">Ничего не найдено</li>}
+          <ul className="m-0 flex max-h-80 list-none flex-col gap-0.5 overflow-y-auto p-2" role="listbox" aria-label={t("Команды")}>
+            {shown.length === 0 && <li className="px-3 py-6 text-center text-sm text-[var(--muted)]">{t("Ничего не найдено")}</li>}
             {shown.map((c, i) => {
               const Icon = c.icon;
               const selected = i === current;
@@ -520,8 +537,8 @@ function CommandPalette({
             })}
           </ul>
           <div className="flex items-center gap-4 border-t border-[var(--border)] px-4 py-2 text-xs text-[var(--muted)]">
-            <span>↑↓ выбрать</span>
-            <span>Enter открыть</span>
+            <span>{t("↑↓ выбрать")}</span>
+            <span>{t("Enter открыть")}</span>
             <span className="ml-auto">MedBase</span>
           </div>
         </Modal.Dialog>
@@ -530,8 +547,8 @@ function CommandPalette({
   );
 }
 
-const TIME = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
-const DATE = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+const DATE: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" };
 
 function Clock() {
   const [now, setNow] = useState(() => new Date());
@@ -544,10 +561,10 @@ function Clock() {
   return (
     <div
       className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 shadow-sm"
-      aria-label="Текущее время"
+      aria-label={t("Текущее время")}
     >
-      <strong className="text-2xl font-bold tabular-nums text-[var(--text)]">{TIME.format(now)}</strong>
-      <span className="text-xs leading-tight text-[var(--muted)] first-letter:uppercase">{DATE.format(now)}</span>
+      <strong className="text-2xl font-bold tabular-nums text-[var(--text)]">{dateFormat(TIME).format(now)}</strong>
+      <span className="text-xs leading-tight text-[var(--muted)] first-letter:uppercase">{dateFormat(DATE).format(now)}</span>
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   type HistoryAlert,
   type Priority,
 } from "./api";
+import { dateFormat, t, tData, type MsgKey } from "./i18n";
 import { ChevronIcon, RefreshIcon } from "./icons";
 import { AlertsOverTime, NurseLoad, ResponseTimes } from "./ReportCharts";
 import { formatDuration, Notice, ScreenSkeleton, StatCard } from "./ui";
@@ -19,21 +20,22 @@ export { formatDuration };
 
 const REFRESH_MS = 30_000;
 
-const PERIODS = [
+// Labels below are translation keys: shown with t()
+const PERIODS: { hours: number; label: MsgKey }[] = [
   { hours: 12, label: "Смена · 12 ч" },
   { hours: 24, label: "Сутки" },
   { hours: 24 * 7, label: "7 дней" },
   { hours: 24 * 30, label: "30 дней" },
 ];
 
-const PRIORITY_LABELS: Record<Priority, string> = { CRITICAL: "Критическое", HIGH: "Высокое", LOW: "Низкое" };
+const PRIORITY_LABELS: Record<Priority, MsgKey> = { CRITICAL: "Критическое", HIGH: "Высокое", LOW: "Низкое" };
 const PRIORITY_COLORS: Record<Priority, "danger" | "warning" | "default"> = {
   CRITICAL: "danger",
   HIGH: "warning",
   LOW: "default",
 };
 
-const STATUS_LABELS: Record<AlertStatus, string> = {
+const STATUS_LABELS: Record<AlertStatus, MsgKey> = {
   PENDING: "ждёт",
   ESCALATED: "эскалировано",
   ACKNOWLEDGED: "подтверждено",
@@ -44,7 +46,7 @@ const STATUS_COLORS: Record<AlertStatus, "warning" | "danger" | "success"> = {
   ACKNOWLEDGED: "success",
 };
 
-const EVENT_LABELS: Record<AlertJournalEvent["event_type"], string> = {
+const EVENT_LABELS: Record<AlertJournalEvent["event_type"], MsgKey> = {
   CREATED: "Создано устройством",
   ASSIGNED: "Назначено",
   ESCALATED: "Эскалировано",
@@ -60,26 +62,26 @@ const EVENT_DOTS: Record<AlertJournalEvent["event_type"], string> = {
 
 type StatusFilter = "all" | "open" | "escalated" | "acknowledged";
 
-const PRIORITY_FILTERS: { id: Priority | "all"; label: string }[] = [
+const PRIORITY_FILTERS: { id: Priority | "all"; label: MsgKey }[] = [
   { id: "all", label: "все" },
   { id: "CRITICAL", label: "критические" },
   { id: "HIGH", label: "высокие" },
   { id: "LOW", label: "низкие" },
 ];
-const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
+const STATUS_FILTERS: { id: StatusFilter; label: MsgKey }[] = [
   { id: "all", label: "все" },
   { id: "open", label: "не подтверждены" },
   { id: "escalated", label: "эскалированные" },
   { id: "acknowledged", label: "подтверждённые" },
 ];
 
-const DATE_TIME = new Intl.DateTimeFormat("ru-RU", {
+const DATE_TIME: Intl.DateTimeFormatOptions = {
   day: "2-digit",
   month: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
-});
-const TIME = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+};
+const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit" };
 
 // Table styling shared by the report tables (plain tables: history rows open a journal)
 const TH = "px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-[var(--muted)]";
@@ -104,7 +106,7 @@ export default function ReportPage() {
       setReport(await getAlertReport(period));
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Сервер недоступен, показаны последние загруженные данные");
+      setError(err instanceof ApiError ? err.message : t("Сервер недоступен, показаны последние загруженные данные"));
     } finally {
       setLoading(false);
     }
@@ -123,7 +125,7 @@ export default function ReportPage() {
       <Card>
         <Card.Content className="flex flex-row flex-wrap items-center justify-between gap-3">
           <ToggleButtonGroup
-            aria-label="Период отчёта"
+            aria-label={t("Период отчёта")}
             selectionMode="single"
             disallowEmptySelection
             selectedKeys={[String(hours)]}
@@ -138,19 +140,21 @@ export default function ReportPage() {
                 id={String(p.hours)}
                 className="bg-[var(--surface-2)] font-semibold text-[var(--text)] hover:bg-[var(--border)] data-[selected=true]:!bg-[var(--accent)] data-[selected=true]:!text-white"
               >
-                {p.label}
+                {t(p.label)}
               </ToggleButton>
             ))}
           </ToggleButtonGroup>
           <div className="flex items-center gap-3">
             <span className="text-sm text-[var(--muted)]">
-              {report ? `обновлено в ${TIME.format(new Date(report.generated_at))}` : "загрузка…"}
+              {report
+                ? t("обновлено в {time}", { time: dateFormat(TIME).format(new Date(report.generated_at)) })
+                : t("загрузка…")}
             </span>
-            <Button variant="secondary" onPress={() => void load(hours)} isDisabled={loading} aria-label="Обновить отчёт">
+            <Button variant="secondary" onPress={() => void load(hours)} isDisabled={loading} aria-label={t("Обновить отчёт")}>
               <span className={loading ? "animate-spin" : undefined}>
                 <RefreshIcon size={18} />
               </span>
-              Обновить
+              {t("Обновить")}
             </Button>
           </div>
         </Card.Content>
@@ -161,7 +165,7 @@ export default function ReportPage() {
       {!shown ? (
         error ? (
           <Card>
-            <Card.Content className="py-8 text-center text-[var(--muted)]">Не удалось загрузить отчёт</Card.Content>
+            <Card.Content className="py-8 text-center text-[var(--muted)]">{t("Не удалось загрузить отчёт")}</Card.Content>
           </Card>
         ) : (
           <ScreenSkeleton stats={4} cards={2} />
@@ -170,10 +174,13 @@ export default function ReportPage() {
         <>
           <Summary report={shown} />
           <div className="grid gap-5 xl:grid-cols-2">
-            <ReportCard title="Оповещения по времени" aside={<ChartNote>{shown.hours <= 24 ? "по часам" : "по дням"}</ChartNote>}>
+            <ReportCard
+              title={t("Оповещения по времени")}
+              aside={<ChartNote>{shown.hours <= 24 ? t("по часам") : t("по дням")}</ChartNote>}
+            >
               <AlertsOverTime report={shown} />
             </ReportCard>
-            <ReportCard title="Время реакции" aside={<ChartNote>точка — подтверждённое оповещение</ChartNote>}>
+            <ReportCard title={t("Время реакции")} aside={<ChartNote>{t("точка — подтверждённое оповещение")}</ChartNote>}>
               <ResponseTimes report={shown} />
             </ReportCard>
           </div>
@@ -194,19 +201,26 @@ function Summary({ report }: { report: AlertReport }) {
   const within = s.acknowledged ? Math.round((s.within_target / s.acknowledged) * 100) : 0;
   return (
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-      <StatCard label="Оповещений" value={s.total} sub={s.open ? `${s.open} ещё не подтверждено` : "все подтверждены"} />
       <StatCard
-        label="Среднее время реакции"
-        value={formatDuration(s.avg_response_seconds)}
-        tone={s.avg_response_seconds === null ? undefined : slow ? "warn" : "ok"}
-        sub={`медиана ${formatDuration(s.median_response_seconds)} · макс. ${formatDuration(s.max_response_seconds)}`}
+        label={t("Оповещений")}
+        value={s.total}
+        sub={s.open ? t("{n} ещё не подтверждено", { n: s.open }) : t("все подтверждены")}
       />
       <StatCard
-        label={`Подтверждено за ${target} с`}
+        label={t("Среднее время реакции")}
+        value={formatDuration(s.avg_response_seconds)}
+        tone={s.avg_response_seconds === null ? undefined : slow ? "warn" : "ok"}
+        sub={t("медиана {median} · макс. {max}", {
+          median: formatDuration(s.median_response_seconds),
+          max: formatDuration(s.max_response_seconds),
+        })}
+      />
+      <StatCard
+        label={t("Подтверждено за {s} с", { s: target })}
         value={
           <span className="flex items-center gap-3">
             <ProgressCircle
-              aria-label={`Подтверждено за ${target} с`}
+              aria-label={t("Подтверждено за {s} с", { s: target })}
               value={within}
               size="lg"
               color={within >= 80 ? "success" : within >= 50 ? "warning" : "danger"}
@@ -219,13 +233,13 @@ function Summary({ report }: { report: AlertReport }) {
             {percent(s.within_target, s.acknowledged)}
           </span>
         }
-        sub={`${s.within_target} из ${s.acknowledged} подтверждённых`}
+        sub={t("{part} из {whole} подтверждённых", { part: s.within_target, whole: s.acknowledged })}
       />
       <StatCard
-        label="Эскалировано"
+        label={t("Эскалировано")}
         value={s.escalated}
         tone={s.escalated ? "down" : "ok"}
-        sub={s.total ? `${percent(s.escalated, s.total)} от всех оповещений` : "оповещений не было"}
+        sub={s.total ? t("{share} от всех оповещений", { share: percent(s.escalated, s.total) }) : t("оповещений не было")}
       />
     </div>
   );
@@ -258,15 +272,15 @@ function TableFrame({ children }: { children: ReactNode }) {
 
 function ByPriority({ report }: { report: AlertReport }) {
   return (
-    <ReportCard title="По приоритетам">
+    <ReportCard title={t("По приоритетам")}>
       <TableFrame>
         <thead className="bg-[var(--surface-2)]">
           <tr>
-            <th className={TH}>Приоритет</th>
-            <th className={TH_NUM}>Всего</th>
-            <th className={TH_NUM}>Подтв.</th>
-            <th className={TH_NUM}>Эскал.</th>
-            <th className={TH_NUM}>Реакция</th>
+            <th className={TH}>{t("Приоритет")}</th>
+            <th className={TH_NUM}>{t("Всего")}</th>
+            <th className={TH_NUM}>{t("Подтв.")}</th>
+            <th className={TH_NUM}>{t("Эскал.")}</th>
+            <th className={TH_NUM}>{t("Реакция")}</th>
           </tr>
         </thead>
         <tbody>
@@ -274,7 +288,7 @@ function ByPriority({ report }: { report: AlertReport }) {
             <tr key={r.priority} className="border-t border-[var(--border)]">
               <td className={TD}>
                 <Chip size="sm" variant="soft" color={PRIORITY_COLORS[r.priority]}>
-                  {PRIORITY_LABELS[r.priority]}
+                  {t(PRIORITY_LABELS[r.priority])}
                 </Chip>
               </td>
               <td className={TD_NUM}>{r.total}</td>
@@ -293,26 +307,26 @@ function ByPriority({ report }: { report: AlertReport }) {
 
 function ByNurse({ report }: { report: AlertReport }) {
   return (
-    <ReportCard title="По медсёстрам">
+    <ReportCard title={t("По медсёстрам")}>
       {report.by_nurse.length === 0 ? (
-        <p className="m-0 py-4 text-center text-[var(--muted)]">За период оповещений не было</p>
+        <p className="m-0 py-4 text-center text-[var(--muted)]">{t("За период оповещений не было")}</p>
       ) : (
         <>
         <NurseLoad report={report} />
         <TableFrame>
           <thead className="bg-[var(--surface-2)]">
             <tr>
-              <th className={TH}>Медсестра</th>
-              <th className={TH_NUM} title="Оповещения, назначенные медсестре первой">
-                Назнач.
+              <th className={TH}>{t("Медсестра")}</th>
+              <th className={TH_NUM} title={t("Оповещения, назначенные медсестре первой")}>
+                {t("Назнач.")}
               </th>
-              <th className={TH_NUM}>Подтв.</th>
-              <th className={TH_NUM}>Реакция</th>
-              <th className={TH_NUM} title="Назначенные ей, но ушедшие другой медсестре после 30 с">
-                Ушло
+              <th className={TH_NUM}>{t("Подтв.")}</th>
+              <th className={TH_NUM}>{t("Реакция")}</th>
+              <th className={TH_NUM} title={t("Назначенные ей, но ушедшие другой медсестре после 30 с")}>
+                {t("Ушло")}
               </th>
-              <th className={TH_NUM} title="Пришли ей эскалацией от другой медсестры">
-                Пришло
+              <th className={TH_NUM} title={t("Пришли ей эскалацией от другой медсестры")}>
+                {t("Пришло")}
               </th>
             </tr>
           </thead>
@@ -341,7 +355,7 @@ function ByNurse({ report }: { report: AlertReport }) {
         </>
       )}
       <p className="m-0 text-xs text-[var(--muted)]">
-        «Ушло» — не подтверждены за 30 с и переданы другой медсестре; «Пришло» — получены эскалацией.
+        {t("«Ушло» — не подтверждены за 30 с и переданы другой медсестре; «Пришло» — получены эскалацией.")}
       </p>
     </ReportCard>
   );
@@ -364,7 +378,7 @@ function FilterSelect<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { id: T; label: string }[];
+  options: { id: T; label: MsgKey }[];
   onChange: (value: T) => void;
 }) {
   return (
@@ -377,8 +391,8 @@ function FilterSelect<T extends string>({
       <Select.Popover>
         <ListBox>
           {options.map((o) => (
-            <ListBox.Item key={o.id} id={o.id} textValue={o.label}>
-              {o.label}
+            <ListBox.Item key={o.id} id={o.id} textValue={t(o.label)}>
+              {t(o.label)}
             </ListBox.Item>
           ))}
         </ListBox>
@@ -403,35 +417,31 @@ function History({ report }: { report: AlertReport }) {
 
   return (
     <ReportCard
-      title="История оповещений"
-      aside={
-        <Chip variant="soft">
-          {alerts.length} из {report.summary.total}
-        </Chip>
-      }
+      title={t("История оповещений")}
+      aside={<Chip variant="soft">{t("{part} из {whole}", { part: alerts.length, whole: report.summary.total })}</Chip>}
     >
       <div className="flex flex-wrap gap-3">
-        <FilterSelect label="Приоритет" value={priority} options={PRIORITY_FILTERS} onChange={setPriority} />
-        <FilterSelect label="Статус" value={status} options={STATUS_FILTERS} onChange={setStatus} />
+        <FilterSelect label={t("Приоритет")} value={priority} options={PRIORITY_FILTERS} onChange={setPriority} />
+        <FilterSelect label={t("Статус")} value={status} options={STATUS_FILTERS} onChange={setStatus} />
       </div>
       {report.alerts_truncated && (
         <p className="m-0 text-sm text-[var(--muted)]">
-          Показаны последние {report.alerts.length} оповещений; сводка считает все.
+          {t("Показаны последние {n} оповещений; сводка считает все.", { n: report.alerts.length })}
         </p>
       )}
       {alerts.length === 0 ? (
-        <p className="m-0 py-4 text-center text-[var(--muted)]">Нет оповещений по выбранным условиям</p>
+        <p className="m-0 py-4 text-center text-[var(--muted)]">{t("Нет оповещений по выбранным условиям")}</p>
       ) : (
         <TableFrame>
           <thead className="bg-[var(--surface-2)]">
             <tr>
-              <th className={`${TH} w-10`} aria-label="Журнал" />
-              <th className={TH}>Время</th>
-              <th className={TH}>Оповещение</th>
-              <th className={TH}>Приоритет</th>
-              <th className={TH}>Кто получил и подтвердил</th>
-              <th className={TH}>Статус</th>
-              <th className={TH_NUM}>Реакция</th>
+              <th className={`${TH} w-10`} aria-label={t("Журнал")} />
+              <th className={TH}>{t("Время")}</th>
+              <th className={TH}>{t("Оповещение")}</th>
+              <th className={TH}>{t("Приоритет")}</th>
+              <th className={TH}>{t("Кто получил и подтвердил")}</th>
+              <th className={TH}>{t("Статус")}</th>
+              <th className={TH_NUM}>{t("Реакция")}</th>
             </tr>
           </thead>
           <tbody>
@@ -476,7 +486,7 @@ function HistoryRow({
             size="sm"
             variant="ghost"
             aria-expanded={expanded}
-            aria-label={`Журнал ${alert.alert_id}`}
+            aria-label={t("Журнал {id}", { id: alert.alert_id })}
             onPress={onToggle}
           >
             <span className={`transition-transform ${expanded ? "rotate-90" : ""}`}>
@@ -484,37 +494,37 @@ function HistoryRow({
             </span>
           </Button>
         </td>
-        <td className={`${TD} tabular-nums`}>{DATE_TIME.format(new Date(alert.created_at))}</td>
+        <td className={`${TD} tabular-nums`}>{dateFormat(DATE_TIME).format(new Date(alert.created_at))}</td>
         <td className={TD}>
           <div className="flex flex-col">
             <strong className="text-[var(--text)]">{alert.alert_id}</strong>
             <span className="text-xs text-[var(--muted)]">
-              {alert.ward_name}
-              {alert.description && ` · ${alert.description}`}
+              {tData(alert.ward_name)}
+              {alert.description && ` · ${tData(alert.description)}`}
             </span>
           </div>
         </td>
         <td className={TD}>
           <Chip size="sm" variant="soft" color={PRIORITY_COLORS[alert.priority]}>
-            {PRIORITY_LABELS[alert.priority]}
+            {t(PRIORITY_LABELS[alert.priority])}
           </Chip>
         </td>
         <td className={TD}>
           <div className="flex flex-col">
             <span>
-              {alert.assigned_nurse_name ?? "никому"}
+              {alert.assigned_nurse_name ?? t("никому")}
               {alert.escalated_to_name && (
                 <span className="font-medium text-[var(--down)]"> → {alert.escalated_to_name}</span>
               )}
             </span>
             {alert.acknowledged_by_name && (
-              <span className="text-xs text-[var(--muted)]">подтвердил(а): {alert.acknowledged_by_name}</span>
+              <span className="text-xs text-[var(--muted)]">{t("подтвердил(а): {name}", { name: alert.acknowledged_by_name })}</span>
             )}
           </div>
         </td>
         <td className={TD}>
           <Chip size="sm" variant="soft" color={STATUS_COLORS[alert.status]}>
-            {STATUS_LABELS[alert.status]}
+            {t(STATUS_LABELS[alert.status])}
           </Chip>
         </td>
         <td className={TD_NUM}>
@@ -540,27 +550,30 @@ function Journal({ alertId }: { alertId: string }) {
   useEffect(() => {
     getAlertJournal(alertId)
       .then(setEvents)
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Сервер недоступен"));
+      .catch((err) => setError(err instanceof ApiError ? err.message : t("Сервер недоступен")));
   }, [alertId]);
 
   if (error) return <p className="m-0 text-sm text-[var(--down)]">{error}</p>;
-  if (!events) return <p className="m-0 text-sm text-[var(--muted)]">Загрузка журнала…</p>;
+  if (!events) return <p className="m-0 text-sm text-[var(--muted)]">{t("Загрузка журнала…")}</p>;
 
   const start = Date.parse(events[0]?.occurred_at ?? "");
   return (
-    <ol className="relative m-0 ml-2 flex list-none flex-col gap-3 border-l-2 border-[var(--border)] py-1 pl-6" aria-label={`Журнал оповещения ${alertId}`}>
+    <ol className="relative m-0 ml-2 flex list-none flex-col gap-3 border-l-2 border-[var(--border)] py-1 pl-6" aria-label={t("Журнал оповещения {id}", { id: alertId })}>
       {events.map((e) => (
         <li key={e.event_id} className="relative flex flex-wrap items-baseline gap-x-3 text-sm">
           <span
             aria-hidden="true"
             className={`absolute -left-[31px] top-1 size-3 rounded-full ring-4 ring-[var(--surface-2)] ${EVENT_DOTS[e.event_type]}`}
           />
-          <span className="tabular-nums text-[var(--muted)]">{TIME.format(new Date(e.occurred_at))}</span>
+          <span className="tabular-nums text-[var(--muted)]">{dateFormat(TIME).format(new Date(e.occurred_at))}</span>
           <span className="text-[var(--text)]">
-            <strong>{EVENT_LABELS[e.event_type]}</strong>
+            <strong>{t(EVENT_LABELS[e.event_type])}</strong>
             {e.nurse_name && ` · ${e.nurse_name}`}
             {e.event_type !== "CREATED" && (
-              <span className="text-[var(--muted)]"> · через {formatDuration((Date.parse(e.occurred_at) - start) / 1000)}</span>
+              <span className="text-[var(--muted)]">
+                {" "}
+                · {t("через {time}", { time: formatDuration((Date.parse(e.occurred_at) - start) / 1000) })}
+              </span>
             )}
           </span>
         </li>

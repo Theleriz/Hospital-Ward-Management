@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 
 import { ApiError, getLoginOptions, login, type User } from "./api";
 import CameraScanner from "./CameraScanner";
+import { t, type MsgKey } from "./i18n";
 import { BadgeIcon, ClockIcon, LogoMark, PostIcon, WardsIcon } from "./icons";
+import LanguageSwitch from "./LanguageSwitch";
 
 // Badge reader works like a keyboard: it types the badge ID and presses Enter.
 // Enter in the badge field moves on to the PIN instead of submitting the form.
@@ -11,7 +13,7 @@ import { BadgeIcon, ClockIcon, LogoMark, PostIcon, WardsIcon } from "./icons";
 // needed: a photo of a barcode must not be enough to log in. Only in the demo
 // mode (MEDBASE_DEMO_BADGE_LOGIN on the server) the badge alone logs in at once.
 
-const POINTS = [
+const POINTS: { icon: typeof WardsIcon; text: MsgKey }[] = [
   { icon: WardsIcon, text: "Занятость палат и движение пациентов в одном месте" },
   { icon: PostIcon, text: "Оповещения мониторов и кнопок вызова на посту за секунду" },
   { icon: ClockIcon, text: "Неподтверждённый срочный вызов через 30 секунд уходит свободной медсестре" },
@@ -20,7 +22,8 @@ const POINTS = [
 export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void }) {
   const [badgeId, setBadgeId] = useState("");
   const [pin, setPin] = useState("");
-  const [error, setError] = useState<{ message: string; locked: boolean } | null>(null);
+  // message() is read at render time, so a switch of language also translates the error
+  const [error, setError] = useState<{ message: () => string; locked: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [badgeOnly, setBadgeOnly] = useState(false);
@@ -41,14 +44,15 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
         onLogin(await login(badge.trim(), withPin));
       } catch (err) {
         if (!(err instanceof ApiError)) {
-          setError({ message: "Сервер недоступен", locked: false });
+          setError({ message: () => t("Сервер недоступен"), locked: false });
         } else if (err.status === 401) {
           const message = withPin === null
-            ? "Неверный бейдж. Повторите попытку."
-            : "Вы ввели логин или пароль неправильно. Повторите попытку.";
+            ? () => t("Неверный бейдж. Повторите попытку.")
+            : () => t("Вы ввели логин или пароль неправильно. Повторите попытку.");
           setError({ message, locked: false });
         } else {
-          setError({ message: err.message, locked: err.status === 429 });
+          const text = err.message;
+          setError({ message: () => text, locked: err.status === 429 });
         }
         setPin("");
         (withPin === null ? badgeRef : pinRef).current?.focus();
@@ -111,7 +115,7 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
 
         <div className="relative my-auto flex max-w-xl flex-col gap-8 py-12">
           <h1 className="text-4xl font-bold leading-tight tracking-tight text-white">
-            Отделение под контролем: койки, вызовы и реакция персонала
+            {t("Отделение под контролем: койки, вызовы и реакция персонала")}
           </h1>
           <ul className="flex flex-col gap-4">
             {POINTS.map(({ icon: Icon, text }) => (
@@ -119,13 +123,13 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#5fd3c9] ring-1 ring-white/10">
                   <Icon size={22} />
                 </span>
-                <span>{text}</span>
+                <span>{t(text)}</span>
               </li>
             ))}
           </ul>
         </div>
 
-        <p className="relative text-sm text-[var(--sidebar-muted)]">Team MedBase · внутренняя сеть отделения</p>
+        <p className="relative text-sm text-[var(--sidebar-muted)]">Team MedBase · {t("внутренняя сеть отделения")}</p>
       </section>
 
       {/* Sign-in */}
@@ -137,13 +141,16 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
               <strong className="text-lg text-[var(--text)]">MedBase</strong>
             </div>
 
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-[var(--accent-bg)] text-[var(--accent)]">
-              <BadgeIcon size={24} />
-            </span>
+            <div className="flex items-start justify-between gap-3">
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-[var(--accent-bg)] text-[var(--accent)]">
+                <BadgeIcon size={24} />
+              </span>
+              <LanguageSwitch />
+            </div>
             <div className="flex flex-col gap-1">
-              <h2 className="m-0 text-2xl font-bold text-[var(--text)]">Вход по бейджу</h2>
+              <h2 className="m-0 text-2xl font-bold text-[var(--text)]">{t("Вход по бейджу")}</h2>
               <p className="m-0 text-sm text-[var(--muted)]">
-                Отсканируйте штрих-код бейджа сканером или камерой либо введите номер, затем PIN.
+                {t("Отсканируйте штрих-код бейджа сканером или камерой либо введите номер, затем PIN.")}
               </p>
             </div>
 
@@ -156,19 +163,19 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
               autoComplete="off"
               fullWidth
             >
-              <Label>Бейдж</Label>
+              <Label>{t("Бейдж")}</Label>
               <Input ref={badgeRef} placeholder="BADGE-1001" onKeyDown={onBadgeKeyDown} autoFocus />
             </TextField>
 
             <Button variant="secondary" fullWidth onPress={() => setScanning(true)}>
-              Сканировать камерой
+              {t("Сканировать камерой")}
             </Button>
 
             {badgeOnly ? (
               <Alert status="warning" role="status">
                 <Alert.Indicator />
                 <Alert.Content>
-                  <Alert.Description>Демо-режим: вход только по бейджу, без PIN. Не для реальной работы.</Alert.Description>
+                  <Alert.Description>{t("Демо-режим: вход только по бейджу, без PIN. Не для реальной работы.")}</Alert.Description>
                 </Alert.Content>
               </Alert>
             ) : (
@@ -184,7 +191,7 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
                 fullWidth
               >
                 <Label>PIN</Label>
-                <Input ref={pinRef} inputMode="numeric" title="4–8 цифр" placeholder="••••" />
+                <Input ref={pinRef} inputMode="numeric" title={t("4–8 цифр")} placeholder="••••" />
               </TextField>
             )}
 
@@ -192,14 +199,14 @@ export default function LoginScreen({ onLogin }: { onLogin: (user: User) => void
               <Alert status={error.locked ? "warning" : "danger"} role="alert">
                 <Alert.Indicator />
                 <Alert.Content>
-                  {error.locked && <Alert.Title>Вход временно заблокирован</Alert.Title>}
-                  <Alert.Description>{error.message}</Alert.Description>
+                  {error.locked && <Alert.Title>{t("Вход временно заблокирован")}</Alert.Title>}
+                  <Alert.Description>{error.message()}</Alert.Description>
                 </Alert.Content>
               </Alert>
             )}
 
             <Button type="submit" fullWidth size="lg" isDisabled={submitting}>
-              {submitting ? "Вход…" : "Войти"}
+              {submitting ? t("Вход…") : t("Войти")}
             </Button>
           </form>
         </Card>

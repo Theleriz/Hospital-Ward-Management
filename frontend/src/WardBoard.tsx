@@ -2,6 +2,7 @@ import { Card, Chip } from "@heroui/react";
 import { useEffect, useState } from "react";
 
 import { getWards, type Ward } from "./api";
+import { t, tData, tn } from "./i18n";
 import { ScreenSkeleton, StatCard } from "./ui";
 
 const REFRESH_MS = 10_000;
@@ -28,7 +29,7 @@ export default function WardBoard({ refreshKey = 0, compact = false }: { refresh
   if (wards === null) {
     return failed ? (
       <Card>
-        <Card.Content className="py-8 text-center text-[var(--muted)]">Не удалось загрузить палаты</Card.Content>
+        <Card.Content className="py-8 text-center text-[var(--muted)]">{t("Не удалось загрузить палаты")}</Card.Content>
       </Card>
     ) : (
       <ScreenSkeleton stats={compact ? 0 : 4} cards={1} />
@@ -44,24 +45,24 @@ export default function WardBoard({ refreshKey = 0, compact = false }: { refresh
     <div className="flex flex-col gap-5">
       {!compact && (
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <StatCard label="Всего мест" value={total} sub={`${wards.length} палат`} />
-          <StatCard label="Занято" value={total - free} sub={`загрузка ${load}%`} />
-          <StatCard label="Свободно" value={free} tone="ok" sub="можно госпитализировать" />
+          <StatCard label={t("Всего мест")} value={total} sub={tn("{n} палата|{n} палаты|{n} палат", wards.length)} />
+          <StatCard label={t("Занято")} value={total - free} sub={t("загрузка {n}%", { n: load })} />
+          <StatCard label={t("Свободно")} value={free} tone="ok" sub={t("можно госпитализировать")} />
           <StatCard
-            label="Палат без мест"
+            label={t("Палат без мест")}
             value={fullWards}
             tone={fullWards ? "down" : undefined}
-            sub={fullWards ? "приём в них закрыт" : "везде есть места"}
+            sub={fullWards ? t("приём в них закрыт") : t("везде есть места")}
           />
         </div>
       )}
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="m-0 text-lg font-semibold text-[var(--text)]">Палаты</h2>
+          <h2 className="m-0 text-lg font-semibold text-[var(--text)]">{t("Палаты")}</h2>
           <span className="text-xs text-[var(--muted)]">
-            {compact && `свободно ${free} из ${total} мест · `}
-            {failed ? "нет связи, данные могли устареть" : "обновляется автоматически"}
+            {compact && `${t("свободно {free} из {total} мест", { free, total })} · `}
+            {failed ? t("нет связи, данные могли устареть") : t("обновляется автоматически")}
           </span>
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
@@ -87,28 +88,28 @@ function WardCard({ ward }: { ward: Ward }) {
     >
       <header className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col">
-          <strong className="truncate text-[var(--text)]">{ward.ward_name}</strong>
+          <strong className="truncate text-[var(--text)]">{tData(ward.ward_name)}</strong>
           <span className="text-xs text-[var(--muted)]">
-            № {ward.ward_id} · {ward.ward_type} · этаж {ward.floor}
+            № {ward.ward_id} · {ward.ward_type} · {t("этаж {n}", { n: ward.floor })}
           </span>
         </div>
         <Chip size="sm" variant="soft" color={full ? "danger" : "success"} className="shrink-0">
-          {full ? "мест нет" : "есть места"}
+          {full ? t("мест нет") : t("есть места")}
         </Chip>
       </header>
       <div className="flex items-baseline gap-1.5">
         <span className="text-4xl font-bold tabular-nums text-[var(--text)]">{ward.occupied}</span>
-        <span className="text-sm text-[var(--muted)]">/ {ward.capacity} занято</span>
+        <span className="text-sm text-[var(--muted)]">/ {ward.capacity} {t("занято")}</span>
       </div>
       <div
         className="h-2 overflow-hidden rounded-full bg-[var(--border)]"
         role="img"
-        aria-label={`Занято ${ward.occupied} из ${ward.capacity}`}
+        aria-label={t("Занято {occupied} из {capacity}", { occupied: ward.occupied, capacity: ward.capacity })}
       >
         <div className={`h-full rounded-full transition-all ${bar}`} style={{ width: `${share * 100}%` }} />
       </div>
       <p className="m-0 flex justify-between text-xs text-[var(--muted)]">
-        <span>свободно {ward.available}</span>
+        <span>{t("свободно {n}", { n: ward.available })}</span>
         <span className="tabular-nums">{Math.round(share * 100)}%</span>
       </p>
     </article>

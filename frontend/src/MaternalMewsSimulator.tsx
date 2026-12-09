@@ -10,9 +10,11 @@ import {
   type SimulatorWard,
 } from "./api";
 import { CheckField, ChoiceField, Field, FormCard, Hint, ResultPanel, ScoreTable, SideCard, SimLayout, Wide } from "./fields";
+import { t, tData, type MsgKey } from "./i18n";
 import { Notice } from "./ui";
 
-const ADDITIONAL_CONCERNS = [
+// Labels are translation keys: shown with t()
+const ADDITIONAL_CONCERNS: readonly (readonly [string, MsgKey])[] = [
   ["HEALTHCARE_PROFESSIONAL", "Обеспокоенность медицинского работника"],
   ["WOMAN_FAMILY", "Обеспокоенность женщины или семьи"],
   ["SIGNIFICANT_THERAPY", "Значимая дополнительная терапия, например кислород"],
@@ -20,9 +22,9 @@ const ADDITIONAL_CONCERNS = [
   ["VAGINAL_BLEEDING", "Значимое влагалищное кровотечение"],
   ["REDUCED_URINE_OUTPUT", "Снижение диуреза"],
   ["ALTERED_CONSCIOUSNESS", "Снижение уровня сознания или реакции"],
-] as const;
+];
 
-const COMPONENT_NAMES: Record<string, string> = {
+const COMPONENT_NAMES: Record<string, MsgKey> = {
   respiratory_rate: "Частота дыхания",
   spo2: "SpO₂",
   temperature: "Температура",
@@ -31,7 +33,7 @@ const COMPONENT_NAMES: Record<string, string> = {
   diastolic: "Диастолическое давление",
 };
 
-const LEVEL_NAMES: Record<NonNullable<MaternalMewsAssessment["risk_level"]>, string> = {
+const LEVEL_NAMES: Record<NonNullable<MaternalMewsAssessment["risk_level"]>, MsgKey> = {
   LOW: "Низкий",
   LOW_MEDIUM: "Низко-средний",
   MEDIUM: "Средний",
@@ -54,7 +56,7 @@ const blank: Omit<MaternalMewsInput, "patient_id"> = {
 };
 
 function errorText(error: unknown) {
-  return error instanceof ApiError || error instanceof Error ? error.message : "Сервер недоступен";
+  return error instanceof ApiError || error instanceof Error ? error.message : t("Сервер недоступен");
 }
 
 export default function MaternalMewsSimulator({ wards }: { wards: SimulatorWard[] }) {
@@ -139,7 +141,7 @@ export default function MaternalMewsSimulator({ wards }: { wards: SimulatorWard[
     try {
       await submitStaffReview(Number(patientId), assessment.reason);
       setReviewSent(true);
-      setNotice("Заявка сохранена. Она доступна только назначенному врачу.");
+      setNotice(t("Заявка сохранена. Она доступна только назначенному врачу."));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -148,95 +150,95 @@ export default function MaternalMewsSimulator({ wards }: { wards: SimulatorWard[
   }
 
   return <SimLayout>
-    <FormCard title="Акушерский MEWS NHS England — учебная оценка матери" onSubmit={assess}>
+    <FormCard title={t("Акушерский MEWS NHS England — учебная оценка матери")} onSubmit={assess}>
       {error && <Wide><Notice kind="error">{error}</Notice></Wide>}
       {notice && <Wide><Notice kind="ok">{notice}</Notice></Wide>}
 
-      <ChoiceField label="Палата" value={wardId} onChange={selectWard} isRequired placeholder="Выберите палату"
-        options={wards.map((item) => [String(item.ward_id), item.ward_name] as const)} />
-      <ChoiceField label="Пациент" value={patientId} isRequired placeholder="Выберите госпитализированного пациента"
+      <ChoiceField label={t("Палата")} value={wardId} onChange={selectWard} isRequired placeholder={t("Выберите палату")}
+        options={wards.map((item) => [String(item.ward_id), tData(item.ward_name)] as const)} />
+      <ChoiceField label={t("Пациент")} value={patientId} isRequired placeholder={t("Выберите госпитализированного пациента")}
         onChange={(value) => { setPatientId(value); clearResult(); }}
         options={ward?.patients.map((item) => [String(item.patient_id), item.full_name] as const) ?? []} />
 
       <ChoiceField className="md:col-span-2"
-        label="Статус матери — подтвердите беременность или укажите, что роды уже произошли"
+        label={t("Статус матери — подтвердите беременность или укажите, что роды уже произошли")}
         value={values.maternal_status ?? ""}
         onChange={(value) => updateMaternalStatus((value || null) as MaternalMewsInput["maternal_status"])}
-        options={[["", "не подтверждён"], ["PREGNANT", "Беременность подтверждена"], ["POSTPARTUM", "После родов"]]} />
-      {values.maternal_status === "POSTPARTUM" && <Field label="Дата и время родов" type="datetime-local" isRequired
+        options={[["", t("не подтверждён")], ["PREGNANT", t("Беременность подтверждена")], ["POSTPARTUM", t("После родов")]]} />
+      {values.maternal_status === "POSTPARTUM" && <Field label={t("Дата и время родов")} type="datetime-local" isRequired
         value={values.delivery_at ?? ""}
         onChange={(text) => { setValues((current) => ({ ...current, delivery_at: text || null })); clearResult(); }} />}
 
-      <Field label="Частота дыхания (в минуту)" type="number" min="0" step="1" value={values.respiratory_rate}
+      <Field label={t("Частота дыхания (в минуту)")} type="number" min="0" step="1" value={values.respiratory_rate}
         onChange={(text) => setNumber("respiratory_rate", text)} />
-      <Field label="SpO₂ (%)" type="number" min="0" max="100" step="1" value={values.spo2}
+      <Field label={t("SpO₂ (%)")} type="number" min="0" max="100" step="1" value={values.spo2}
         onChange={(text) => setNumber("spo2", text)} />
-      <Field label="Температура (°C)" type="number" min="25" max="45" step="0.1" value={values.temperature}
+      <Field label={t("Температура (°C)")} type="number" min="25" max="45" step="0.1" value={values.temperature}
         onChange={(text) => setNumber("temperature", text)} />
-      <Field label="Пульс (уд/мин)" type="number" min="0" step="1" value={values.heart_rate}
+      <Field label={t("Пульс (уд/мин)")} type="number" min="0" step="1" value={values.heart_rate}
         onChange={(text) => setNumber("heart_rate", text)} />
-      <Field label="Систолическое давление (мм рт. ст.)" type="number" min="0" step="1" value={values.systolic}
+      <Field label={t("Систолическое давление (мм рт. ст.)")} type="number" min="0" step="1" value={values.systolic}
         onChange={(text) => setNumber("systolic", text)} />
-      <Field label="Диастолическое давление (мм рт. ст.)" type="number" min="0" step="1" value={values.diastolic}
+      <Field label={t("Диастолическое давление (мм рт. ст.)")} type="number" min="0" step="1" value={values.diastolic}
         onChange={(text) => setNumber("diastolic", text)} />
 
       <Wide>
         <fieldset className="m-0 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] p-4">
-          <legend className="px-1 text-sm font-medium text-[var(--text)]">Дополнительные признаки из таблицы</legend>
+          <legend className="px-1 text-sm font-medium text-[var(--text)]">{t("Дополнительные признаки из таблицы")}</legend>
           {ADDITIONAL_CONCERNS.map(([code, label]) => (
             <CheckField key={code} checked={(values.additional_concerns ?? []).includes(code)}
               onChange={(checked) => updateConcern(code, checked)}>
-              {label}
+              {t(label)}
             </CheckField>
           ))}
           <CheckField checked={values.additional_concerns_confirmed} className="mt-1 font-medium"
             onChange={(checked) => { setValues((current) => ({ ...current, additional_concerns_confirmed: checked })); clearResult(); }}>
-            Проверка дополнительных признаков завершена
+            {t("Проверка дополнительных признаков завершена")}
           </CheckField>
         </fieldset>
       </Wide>
       <Wide>
         <CheckField checked={values.measurements_confirmed}
           onChange={(checked) => { setValues((current) => ({ ...current, measurements_confirmed: checked })); clearResult(); }}>
-          Достоверность измерений подтверждена
+          {t("Достоверность измерений подтверждена")}
         </CheckField>
       </Wide>
       <Wide>
-        <Button type="submit" isDisabled={busy || !patientId}>{busy ? "Проверка…" : "Рассчитать MEWS"}</Button>
+        <Button type="submit" isDisabled={busy || !patientId}>{busy ? t("Проверка…") : t("Рассчитать MEWS")}</Button>
       </Wide>
 
-      {assessment && <ResultPanel title={assessment.status === "REVIEW_REQUIRED" ? "Нужна проверка персоналом" : "Результат акушерского MEWS"}>
+      {assessment && <ResultPanel title={assessment.status === "REVIEW_REQUIRED" ? t("Нужна проверка персоналом") : t("Результат акушерского MEWS")}>
         {assessment.status === "CLASSIFIED" && <>
-          <p className="m-0">Сумма MEWS: <strong className="text-lg">{assessment.score}</strong> · уровень:{" "}
-            <strong>{assessment.risk_level ? LEVEL_NAMES[assessment.risk_level] : "—"}</strong></p>
+          <p className="m-0">{t("Сумма MEWS:")} <strong className="text-lg">{assessment.score}</strong> · {t("уровень:")}{" "}
+            <strong>{assessment.risk_level ? t(LEVEL_NAMES[assessment.risk_level]) : "—"}</strong></p>
           <p className="m-0">{assessment.pulse_rule === "ANTENATAL"
-            ? "Для пульса использована строка для беременности."
+            ? t("Для пульса использована строка для беременности.")
             : assessment.pulse_rule === "POSTPARTUM_UNDER_48H"
-              ? "Для пульса использована строка до 48 часов после родов."
-              : "Для пульса использована строка от 48 часов после родов."}</p>
+              ? t("Для пульса использована строка до 48 часов после родов.")
+              : t("Для пульса использована строка от 48 часов после родов.")}</p>
           <ScoreTable rows={Object.entries(assessment.component_scores).map(([key, score]) =>
-            [COMPONENT_NAMES[key] ?? key, score] as [string, number])} />
+            [key in COMPONENT_NAMES ? t(COMPONENT_NAMES[key]!) : key, score] as [string, number])} />
         </>}
         {assessment.reason && <p className="m-0">{assessment.reason}</p>}
         {assessment.additional_concerns.length > 0 && <Notice kind="error">
-          <strong>Дополнительные признаки (отдельно от суммы):</strong>
+          <strong>{t("Дополнительные признаки (отдельно от суммы):")}</strong>
           <ul className="my-1 pl-5">{assessment.additional_concerns.map((item) => <li key={item}>{item}</li>)}</ul>
-          По таблице при наличии признака ориентируются как минимум на низко-средний уровень; при сумме выше 2 уровень повышается на одну категорию.
+          {t("По таблице при наличии признака ориентируются как минимум на низко-средний уровень; при сумме выше 2 уровень повышается на одну категорию.")}
         </Notice>}
-        {assessment.status === "REVIEW_REQUIRED" && <p className="m-0">Баллы не рассчитываются. Заявка сохраняется только по нажатию кнопки ниже и не создаёт экстренное оповещение.</p>}
+        {assessment.status === "REVIEW_REQUIRED" && <p className="m-0">{t("Баллы не рассчитываются. Заявка сохраняется только по нажатию кнопки ниже и не создаёт экстренное оповещение.")}</p>}
         {(assessment.status === "REVIEW_REQUIRED" || assessment.additional_concerns.length > 0) && <div>
           <Button variant="secondary" isDisabled={busy || reviewSent || !patientId} onPress={() => void requestReview()}>
-            {reviewSent ? "Отправлено на проверку" : "Отправить на проверку"}
+            {reviewSent ? t("Отправлено на проверку") : t("Отправить на проверку")}
           </Button>
         </div>}
-        <Hint><a className="text-[var(--accent)] underline" href={assessment.source_url} target="_blank" rel="noreferrer">Финальная таблица MEWS, рисунки 3–4 (BMJ Medicine)</a></Hint>
+        <Hint><a className="text-[var(--accent)] underline" href={assessment.source_url} target="_blank" rel="noreferrer">{t("Финальная таблица MEWS, рисунки 3–4 (BMJ Medicine)")}</a></Hint>
       </ResultPanel>}
     </FormCard>
-    <SideCard title="Учебная оценка матери">
-      <p className="m-0">Применяется при явно подтверждённой беременности или в первые 4 недели после родов. Пол и палата не определяют применимость.</p>
-      <p className="m-0">Оценка не является диагнозом. Она не создаёт и не запускает экстренное оповещение.</p>
+    <SideCard title={t("Учебная оценка матери")}>
+      <p className="m-0">{t("Применяется при явно подтверждённой беременности или в первые 4 недели после родов. Пол и палата не определяют применимость.")}</p>
+      <p className="m-0">{t("Оценка не является диагнозом. Она не создаёт и не запускает экстренное оповещение.")}</p>
       <p className="m-0"><a className="text-[var(--accent)] underline" href={assessment?.scope_source_url ?? "https://www.england.nhs.uk/long-read/the-maternal-care-bundle/"}
-        target="_blank" rel="noreferrer">Область применения: NHS England, раздел 2.1</a></p>
+        target="_blank" rel="noreferrer">{t("Область применения: NHS England, раздел 2.1")}</a></p>
     </SideCard>
   </SimLayout>;
 }

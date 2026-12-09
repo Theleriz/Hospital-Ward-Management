@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { ApiError, getSimulatorWards, raiseAlert, type AlertSource, type Priority, type SimulatorWard } from "./api";
 import { ChoiceCards, ChoiceField, Field, FormCard, SideCard, SimLayout, Wide, type Choice } from "./fields";
+import { t, tData } from "./i18n";
 import MaternalMewsSimulator from "./MaternalMewsSimulator";
 import News2Simulator from "./News2Simulator";
 import PewsSimulator from "./PewsSimulator";
@@ -11,16 +12,17 @@ import { Notice } from "./ui";
 type NoticeState = { kind: "ok" | "error"; text: string } | null;
 type Mode = "MANUAL" | "NEWS2" | "PEWS" | "MATERNAL_MEWS";
 
-const MODES: Choice<Mode>[] = [
-  { value: "MANUAL", label: "Ручной сценарий", hint: "существующий симулятор с выбранным приоритетом" },
-  { value: "NEWS2", label: "NEWS2 по показателям", hint: "сервер рассчитывает баллы и приоритет" },
-  { value: "PEWS", label: "Детский PEWS", hint: "учебная оценка для общих детских палат" },
-  { value: "MATERNAL_MEWS", label: "Акушерский MEWS", hint: "учебная оценка матери при беременности и после родов" },
+// Functions, not constants: the texts follow the interface language
+const MODES = (): Choice<Mode>[] => [
+  { value: "MANUAL", label: t("Ручной сценарий"), hint: t("существующий симулятор с выбранным приоритетом") },
+  { value: "NEWS2", label: t("NEWS2 по показателям"), hint: t("сервер рассчитывает баллы и приоритет") },
+  { value: "PEWS", label: t("Детский PEWS"), hint: t("учебная оценка для общих детских палат") },
+  { value: "MATERNAL_MEWS", label: t("Акушерский MEWS"), hint: t("учебная оценка матери при беременности и после родов") },
 ];
 
-const SOURCES: Choice<AlertSource>[] = [
-  { value: "MONITOR", label: "Монитор пациента", hint: "показатели вышли за границы" },
-  { value: "CALL_BUTTON", label: "Кнопка вызова", hint: "пациент зовёт медсестру" },
+const SOURCES = (): Choice<AlertSource>[] => [
+  { value: "MONITOR", label: t("Монитор пациента"), hint: t("показатели вышли за границы") },
+  { value: "CALL_BUTTON", label: t("Кнопка вызова"), hint: t("пациент зовёт медсестру") },
 ];
 
 const PRIORITY_COLORS: Record<Priority, "danger" | "warning" | "default"> = {
@@ -29,10 +31,10 @@ const PRIORITY_COLORS: Record<Priority, "danger" | "warning" | "default"> = {
   LOW: "default",
 };
 
-const PRIORITIES: Choice<Priority>[] = [
-  { value: "CRITICAL", hint: "угроза жизни" },
-  { value: "HIGH", hint: "нужна помощь скоро" },
-  { value: "LOW", hint: "без эскалации" },
+const PRIORITIES = (): Choice<Priority>[] => [
+  { value: "CRITICAL", hint: t("угроза жизни") },
+  { value: "HIGH", hint: t("нужна помощь скоро") },
+  { value: "LOW", hint: t("без эскалации") },
 ].map((p) => ({
   ...p,
   value: p.value as Priority,
@@ -66,7 +68,7 @@ export default function SimulatorPage() {
           setPatientId(first.patients[0] ? String(first.patients[0].patient_id) : "");
         }
       })
-      .catch((err) => setNotice({ kind: "error", text: err instanceof ApiError ? err.message : "Сервер недоступен" }));
+      .catch((err) => setNotice({ kind: "error", text: err instanceof ApiError ? err.message : t("Сервер недоступен") }));
   }, []);
 
   const ward = wards.find((w) => String(w.ward_id) === wardId);
@@ -92,11 +94,17 @@ export default function SimulatorPage() {
         kind: "ok",
         text:
           raised.repeat_count > 1
-            ? `Тот же сигнал ещё раз: новое оповещение не создано, ${raised.alert_id} повторилось ×${raised.repeat_count}`
-            : `${raised.alert_id} создано, назначено: ${raised.assigned_nurse_id ?? "никому — в палате нет медсестры на смене"}`,
+            ? t("Тот же сигнал ещё раз: новое оповещение не создано, {id} повторилось ×{n}", {
+                id: raised.alert_id,
+                n: raised.repeat_count,
+              })
+            : t("{id} создано, назначено: {nurse}", {
+                id: raised.alert_id,
+                nurse: raised.assigned_nurse_id ?? t("никому — в палате нет медсестры на смене"),
+              }),
       });
     } catch (err) {
-      setNotice({ kind: "error", text: err instanceof ApiError ? err.message : "Сервер недоступен" });
+      setNotice({ kind: "error", text: err instanceof ApiError ? err.message : t("Сервер недоступен") });
     } finally {
       setBusy(false);
     }
@@ -114,8 +122,8 @@ export default function SimulatorPage() {
           isDisabled={busy || news2Busy}
         >
           <Tabs.ListContainer>
-            <Tabs.List aria-label="Режим симулятора">
-              {MODES.map((m) => (
+            <Tabs.List aria-label={t("Режим симулятора")}>
+              {MODES().map((m) => (
                 <Tabs.Tab key={m.value} id={m.value}>
                   {m.label}
                   <Tabs.Indicator />
@@ -124,7 +132,7 @@ export default function SimulatorPage() {
             </Tabs.List>
           </Tabs.ListContainer>
         </Tabs>
-        <p className="m-0 text-sm text-[var(--muted)]">{MODES.find((m) => m.value === mode)?.hint}</p>
+        <p className="m-0 text-sm text-[var(--muted)]">{MODES().find((m) => m.value === mode)?.hint}</p>
       </Card.Content>
     </Card>
   );
@@ -166,68 +174,67 @@ export default function SimulatorPage() {
       {modeControls}
       {notice && <Notice kind={notice.kind}>{notice.text}</Notice>}
       <SimLayout>
-        <FormCard title="Новое оповещение" onSubmit={onSubmit}>
+        <FormCard title={t("Новое оповещение")} onSubmit={onSubmit}>
           <ChoiceField
-            label="Палата"
+            label={t("Палата")}
             value={wardId}
             onChange={chooseWard}
-            options={wards.map((w) => [String(w.ward_id), w.ward_name] as const)}
+            options={wards.map((w) => [String(w.ward_id), tData(w.ward_name)] as const)}
             isRequired
-            hint={`Получит: ${ward ? (ward.nurse_on_duty ?? "никто — нет медсестры на смене") : "…"}`}
+            hint={t("Получит: {nurse}", { nurse: ward ? (ward.nurse_on_duty ?? t("никто — нет медсестры на смене")) : "…" })}
           />
           <ChoiceField
-            label="Пациент"
+            label={t("Пациент")}
             value={patientId}
             onChange={setPatientId}
             options={[
               ...(ward?.patients.map((p) => [String(p.patient_id), p.full_name] as const) ?? []),
-              ["", "без пациента (кнопка в коридоре)"] as const,
+              ["", t("без пациента (кнопка в коридоре)")] as const,
             ]}
           />
           <Wide>
-            <ChoiceCards label="Источник" value={source} onChange={setSource} choices={SOURCES} />
+            <ChoiceCards label={t("Источник")} value={source} onChange={setSource} choices={SOURCES()} />
           </Wide>
           <Wide>
-            <ChoiceCards label="Приоритет" value={priority} onChange={setPriority} choices={PRIORITIES} />
+            <ChoiceCards label={t("Приоритет")} value={priority} onChange={setPriority} choices={PRIORITIES()} />
           </Wide>
           <Field
             className="md:col-span-2"
-            label="Описание (необязательно)"
+            label={t("Описание (необязательно)")}
             value={description}
             onChange={setDescription}
             maxLength={200}
-            placeholder="по умолчанию — типовое для источника и приоритета"
+            placeholder={t("по умолчанию — типовое для источника и приоритета")}
           />
           <Wide>
             <Button type="submit" isDisabled={busy || !wardId}>
-              {busy ? "Отправка…" : "Создать оповещение"}
+              {busy ? t("Отправка…") : t("Создать оповещение")}
             </Button>
           </Wide>
         </FormCard>
 
-        <SideCard title="Как это работает">
+        <SideCard title={t("Как это работает")}>
           <p className="m-0">
-            Только для демонстрации: экран заменяет монитор пациента и кнопку вызова. Оповещение появляется на посту
-            медсестры палаты при обновлении списка.
+            {t("Только для демонстрации: экран заменяет монитор пациента и кнопку вызова. Оповещение появляется на посту медсестры палаты при обновлении списка.")}
           </p>
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
             <li className="flex items-start gap-3">
               <Chip size="sm" variant="soft" color="danger" className="shrink-0">
                 Critical
               </Chip>
-              <span>звук на посту; через 30 с без подтверждения — эскалация по правилам отделения</span>
+              <span>{t("звук на посту; через 30 с без подтверждения — эскалация по правилам отделения")}</span>
             </li>
             <li className="flex items-start gap-3">
               <Chip size="sm" variant="soft" color="warning" className="shrink-0">
                 High
               </Chip>
-              <span>звук на посту; эскалация через 30 с, как у критического</span>
+              <span>{t("звук на посту; эскалация через 30 с, как у критического")}</span>
             </li>
             <li className="flex items-start gap-3">
               <Chip size="sm" variant="soft" className="shrink-0">
                 Low
               </Chip>
-              <span>без звука и без эскалации, ждёт медсестру палаты</span>
+              <span>{t("без звука и без эскалации, ждёт медсестру палаты")}</span>
             </li>
           </ul>
         </SideCard>

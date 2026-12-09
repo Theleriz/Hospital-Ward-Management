@@ -13,6 +13,7 @@ import {
   type NurseStatus,
   type Priority,
 } from "./api";
+import { t, tData, tn, type MsgKey } from "./i18n";
 import { SoundOffIcon, SoundOnIcon } from "./icons";
 import { playAlertSound } from "./sound";
 import { Initials, Notice, ScreenSkeleton, StatCard } from "./ui";
@@ -21,9 +22,10 @@ import { Initials, Notice, ScreenSkeleton, StatCard } from "./ui";
 const POLL_MS = 1000;
 const ESCALATE_AFTER_S = 30;
 
-const PRIORITY_LABELS: Record<Priority, string> = { CRITICAL: "Критическое", HIGH: "Высокое", LOW: "Низкое" };
-const STATUS_LABELS: Record<NurseStatus, string> = { Available: "Принимаю вызовы", Busy: "Занят(а)", OffShift: "Не на смене" };
-const SOURCE_LABELS = { MONITOR: "монитор", CALL_BUTTON: "кнопка вызова" };
+// Translation keys: shown with t()
+const PRIORITY_LABELS: Record<Priority, MsgKey> = { CRITICAL: "Критическое", HIGH: "Высокое", LOW: "Низкое" };
+const STATUS_LABELS: Record<NurseStatus, MsgKey> = { Available: "Принимаю вызовы", Busy: "Занят(а)", OffShift: "Не на смене" };
+const SOURCE_LABELS: Record<Alert["source"], MsgKey> = { MONITOR: "монитор", CALL_BUTTON: "кнопка вызова" };
 
 const PRIORITY_COLORS: Record<Priority, "danger" | "warning" | "default"> = {
   CRITICAL: "danger",
@@ -55,10 +57,10 @@ function readSoundSetting(): boolean {
 }
 
 function formatAge(seconds: number): string {
-  if (seconds < 60) return `${seconds} с`;
+  if (seconds < 60) return t("{s} с", { s: seconds });
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} мин ${String(seconds % 60).padStart(2, "0")} с`;
-  return `${Math.floor(minutes / 60)} ч ${minutes % 60} мин`;
+  if (minutes < 60) return t("{m} мин {s} с", { m: minutes, s: String(seconds % 60).padStart(2, "0") });
+  return t("{h} ч {m} мин", { h: Math.floor(minutes / 60), m: minutes % 60 });
 }
 
 function responseSeconds(alert: Alert): number {
@@ -66,9 +68,9 @@ function responseSeconds(alert: Alert): number {
 }
 
 function averageResponse(alerts: Alert[]): string {
-  if (!alerts.length) return "реакция —";
+  if (!alerts.length) return t("реакция —");
   const total = alerts.reduce((sum, a) => sum + responseSeconds(a), 0);
-  return `средняя реакция ${formatAge(Math.round(total / alerts.length))}`;
+  return t("средняя реакция {time}", { time: formatAge(Math.round(total / alerts.length)) });
 }
 
 /** Nurse workstation: alerts of my wards, acknowledgement, my status (UC-5 to UC-7). */
@@ -127,24 +129,24 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
   async function changeStatus(status: NurseStatus) {
     try {
       setNurse(await setMyStatus(status));
-      toast(`Статус: ${STATUS_LABELS[status]}`, { variant: status === "Available" ? "success" : "default", timeout: 2500 });
+      toast(t("Статус: {status}", { status: t(STATUS_LABELS[status]) }), { variant: status === "Available" ? "success" : "default", timeout: 2500 });
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Сервер недоступен");
+      setError(err instanceof ApiError ? err.message : t("Сервер недоступен"));
     }
   }
 
   async function acknowledge(alert: Alert) {
     try {
       await acknowledgeAlert(alert.alert_id);
-      toast.success(`${alert.alert_id} подтверждено`, {
-        description: `${alert.ward_name}${alert.patient_name ? ` · ${alert.patient_name}` : ""}`,
+      toast.success(t("{id} подтверждено", { id: alert.alert_id }), {
+        description: `${tData(alert.ward_name)}${alert.patient_name ? ` · ${alert.patient_name}` : ""}`,
         timeout: 3000,
       });
       setError(null);
       setBoard(await getAlerts());
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Сервер недоступен");
+      setError(err instanceof ApiError ? err.message : t("Сервер недоступен"));
     }
   }
 
@@ -162,17 +164,17 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
               <div className="flex flex-wrap gap-1.5">
                 {headNurse ? (
                   <Chip size="sm" variant="soft" color="accent">
-                    Все палаты отделения
+                    {t("Все палаты отделения")}
                   </Chip>
                 ) : nurse?.wards.length ? (
                   nurse.wards.map((w) => (
                     <Chip key={w.ward_id} size="sm" variant="soft" color={w.is_primary ? "accent" : "default"}>
-                      {w.ward_name}
-                      {w.is_primary ? " · основная" : ""}
+                      {tData(w.ward_name)}
+                      {w.is_primary ? ` · ${t("основная")}` : ""}
                     </Chip>
                   ))
                 ) : (
-                  <span className="text-sm text-[var(--muted)]">Палаты не назначены</span>
+                  <span className="text-sm text-[var(--muted)]">{t("Палаты не назначены")}</span>
                 )}
               </div>
             </div>
@@ -180,7 +182,7 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
 
           <div className="flex flex-wrap items-center gap-2">
             <ToggleButtonGroup
-              aria-label="Мой статус"
+              aria-label={t("Мой статус")}
               selectionMode="single"
               disallowEmptySelection
               selectedKeys={nurse ? [nurse.status] : []}
@@ -195,55 +197,55 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
                   id={s}
                   className={`bg-[var(--surface-2)] font-semibold text-[var(--text)] hover:bg-[var(--border)] ${STATUS_SELECTED[s]}`}
                 >
-                  {STATUS_LABELS[s]}
+                  {t(STATUS_LABELS[s])}
                 </ToggleButton>
               ))}
             </ToggleButtonGroup>
             <ToggleButton isSelected={sound} onChange={toggleSound} className="gap-2 font-semibold">
               {sound ? <SoundOnIcon size={18} /> : <SoundOffIcon size={18} />}
-              {sound ? "Звук включён" : "Звук выключен"}
+              {sound ? t("Звук включён") : t("Звук выключен")}
             </ToggleButton>
           </div>
         </Card.Content>
       </Card>
 
       {error && <Notice kind="error">{error}</Notice>}
-      {offline && <Notice kind="error">Нет связи с сервером, список может быть устаревшим</Notice>}
+      {offline && <Notice kind="error">{t("Нет связи с сервером, список может быть устаревшим")}</Notice>}
 
       {!board && !offline && <ScreenSkeleton stats={4} cards={2} />}
 
       {board && (
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <StatCard label="Активные" value={board.open.length} sub={headNurse ? "по отделению" : "в ваших палатах"} />
+          <StatCard label={t("Активные")} value={board.open.length} sub={headNurse ? t("по отделению") : t("в ваших палатах")} />
           <StatCard
-            label="Критические"
+            label={t("Критические")}
             value={critical}
             tone={critical ? "down" : undefined}
-            sub={critical ? "требуют реакции сейчас" : "нет"}
+            sub={critical ? t("требуют реакции сейчас") : t("нет")}
           />
           <StatCard
-            label="Эскалированы"
+            label={t("Эскалированы")}
             value={escalated}
             tone={escalated ? "warn" : undefined}
-            sub="не подтверждены за 30 с"
+            sub={t("не подтверждены за 30 с")}
           />
-          <StatCard label="Подтверждено за час" value={board.recent.length} tone="ok" sub={averageResponse(board.recent)} />
+          <StatCard label={t("Подтверждено за час")} value={board.recent.length} tone="ok" sub={averageResponse(board.recent)} />
         </div>
       )}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="m-0 text-lg font-semibold text-[var(--text)]">Активные оповещения</h2>
+          <h2 className="m-0 text-lg font-semibold text-[var(--text)]">{t("Активные оповещения")}</h2>
           {board ? (
             <span className="flex items-center gap-2 text-xs text-[var(--muted)]">
               <span className="relative flex size-2">
                 <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                 <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
               </span>
-              обновляется каждую секунду
+              {t("обновляется каждую секунду")}
             </span>
           ) : (
-            <span className="text-xs text-[var(--muted)]">загрузка…</span>
+            <span className="text-xs text-[var(--muted)]">{t("загрузка…")}</span>
           )}
         </div>
         {board && board.open.length === 0 && (
@@ -255,8 +257,8 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
                   ✓
                 </span>
               </span>
-              <strong className="text-lg text-[var(--text)]">Всё спокойно</strong>
-              <span className="text-sm text-[var(--muted)]">Активных оповещений нет</span>
+              <strong className="text-lg text-[var(--text)]">{t("Всё спокойно")}</strong>
+              <span className="text-sm text-[var(--muted)]">{t("Активных оповещений нет")}</span>
             </Card.Content>
           </Card>
         )}
@@ -270,18 +272,18 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
       {board && board.recent.length > 0 && (
         <Card>
           <Card.Header>
-            <Card.Title render={(props) => <h2 {...props} />}>Подтверждены за последний час</Card.Title>
+            <Card.Title render={(props) => <h2 {...props} />}>{t("Подтверждены за последний час")}</Card.Title>
           </Card.Header>
           <Card.Content>
             <Table>
               <Table.ScrollContainer>
-                <Table.Content aria-label="Подтверждены за последний час">
+                <Table.Content aria-label={t("Подтверждены за последний час")}>
                   <Table.Header>
-                    <Table.Column isRowHeader>Оповещение</Table.Column>
-                    <Table.Column>Палата</Table.Column>
-                    <Table.Column>Приоритет</Table.Column>
-                    <Table.Column>Подтвердил(а)</Table.Column>
-                    <Table.Column>Время реакции</Table.Column>
+                    <Table.Column isRowHeader>{t("Оповещение")}</Table.Column>
+                    <Table.Column>{t("Палата")}</Table.Column>
+                    <Table.Column>{t("Приоритет")}</Table.Column>
+                    <Table.Column>{t("Подтвердил(а)")}</Table.Column>
+                    <Table.Column>{t("Время реакции")}</Table.Column>
                   </Table.Header>
                   <Table.Body>
                     {board.recent.map((a) => (
@@ -289,19 +291,19 @@ export default function NursePost({ headNurse }: { headNurse: boolean }) {
                         <Table.Cell>
                           <div className="flex flex-col">
                             <span className="font-medium">{a.alert_id}</span>
-                            <span className="text-xs text-[var(--muted)]">{a.description}</span>
+                            <span className="text-xs text-[var(--muted)]">{tData(a.description)}</span>
                           </div>
                         </Table.Cell>
-                        <Table.Cell>{a.ward_name}</Table.Cell>
+                        <Table.Cell>{tData(a.ward_name)}</Table.Cell>
                         <Table.Cell>
                           <Chip size="sm" variant="soft" color={PRIORITY_COLORS[a.priority]}>
-                            {PRIORITY_LABELS[a.priority]}
+                            {t(PRIORITY_LABELS[a.priority])}
                           </Chip>
                         </Table.Cell>
                         <Table.Cell>
                           <div className="flex flex-col">
                             <span>{a.acknowledged_by_name}</span>
-                            {a.escalated_to_id && <span className="text-xs text-[var(--muted)]">после эскалации</span>}
+                            {a.escalated_to_id && <span className="text-xs text-[var(--muted)]">{t("после эскалации")}</span>}
                           </div>
                         </Table.Cell>
                         <Table.Cell>
@@ -329,7 +331,7 @@ function AlertCard({ alert, onAcknowledge }: { alert: Alert; onAcknowledge: () =
     ? Math.round((Date.parse(alert.escalated_at) - Date.parse(alert.created_at)) / 1000)
     : 0;
   const left = ESCALATE_AFTER_S - (alert.age_seconds - escalatedAfter);
-  const next = alert.status === "ESCALATED" ? "следующей медсестре" : "эскалация";
+  const next = alert.status === "ESCALATED" ? t("следующей медсестре через {s} с", { s: left }) : t("эскалация через {s} с", { s: left });
 
   return (
     <article
@@ -340,54 +342,54 @@ function AlertCard({ alert, onAcknowledge }: { alert: Alert; onAcknowledge: () =
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <Chip size="sm" variant="primary" color={PRIORITY_COLORS[alert.priority]} className="font-bold uppercase">
-            {PRIORITY_LABELS[alert.priority]}
+            {t(PRIORITY_LABELS[alert.priority])}
           </Chip>
-          <strong className="text-base text-[var(--text)]">{alert.description ?? "Оповещение"}</strong>
+          <strong className="text-base text-[var(--text)]">{tData(alert.description) ?? t("Оповещение")}</strong>
           {alert.repeat_count > 1 && (
             <Chip
               size="sm"
               variant="soft"
               color="danger"
               className="font-bold tabular-nums"
-              aria-label={`Сигнал повторился ${alert.repeat_count} раза`}
-              title="Устройство прислало тот же сигнал ещё раз; новое оповещение не создавалось"
+              aria-label={tn("Сигнал повторился {n} раз|Сигнал повторился {n} раза|Сигнал повторился {n} раз", alert.repeat_count)}
+              title={t("Устройство прислало тот же сигнал ещё раз; новое оповещение не создавалось")}
             >
               ×{alert.repeat_count}
             </Chip>
           )}
           {alert.status === "ESCALATED" && (
             <Chip size="sm" variant="soft" color="warning">
-              Эскалировано
+              {t("Эскалировано")}
             </Chip>
           )}
         </div>
         <p className="m-0 text-sm text-[var(--muted)]">
-          {alert.ward_name}
-          {alert.patient_name && ` · ${alert.patient_name}`} · {SOURCE_LABELS[alert.source]} · {alert.alert_id}
+          {tData(alert.ward_name)}
+          {alert.patient_name && ` · ${alert.patient_name}`} · {t(SOURCE_LABELS[alert.source])} · {alert.alert_id}
         </p>
         <p className="m-0 text-sm text-[var(--muted)]">
-          Назначено: {alert.assigned_nurse_name ?? "никому (нет медсестры на смене)"}
+          {t("Назначено: {name}", { name: alert.assigned_nurse_name ?? t("никому (нет медсестры на смене)") })}
           {alert.status === "ESCALATED" && (
-            <span className="font-medium text-[var(--down)]"> · эскалировано: {alert.escalated_to_name}</span>
+            <span className="font-medium text-[var(--down)]"> · {t("эскалировано: {name}", { name: alert.escalated_to_name ?? "" })}</span>
           )}
           {escalates &&
             (left > 0 ? (
               <span>
                 {" "}
-                · {next} через {left} с
+                · {next}
               </span>
             ) : left > -3 ? (
               // The escalation round runs every ~2 s
-              <span> · передаётся дальше…</span>
+              <span> · {t("передаётся дальше…")}</span>
             ) : (
               // Every nurse on shift was already called (decisions.md, record 12)
-              <span className="font-medium text-[var(--down)]"> · все медсёстры на смене уже вызваны, ждёт ответа</span>
+              <span className="font-medium text-[var(--down)]"> · {t("все медсёстры на смене уже вызваны, ждёт ответа")}</span>
             ))}
         </p>
       </div>
       <div className="flex items-center gap-4">
         {escalates && left > 0 && <Countdown left={left} total={ESCALATE_AFTER_S} />}
-        <span className="text-xl font-bold tabular-nums text-[var(--text)]" title="Сколько прошло с момента оповещения">
+        <span className="text-xl font-bold tabular-nums text-[var(--text)]" title={t("Сколько прошло с момента оповещения")}>
           {formatAge(alert.age_seconds)}
         </span>
         {alert.can_acknowledge && (
@@ -399,7 +401,7 @@ function AlertCard({ alert, onAcknowledge }: { alert: Alert; onAcknowledge: () =
               setBusy(false);
             }}
           >
-            Подтвердить
+            {t("Подтвердить")}
           </Button>
         )}
       </div>
@@ -414,7 +416,7 @@ function Countdown({ left, total }: { left: number; total: number }) {
   const share = Math.max(0, Math.min(1, left / total));
   const colour = left > 15 ? "var(--ok)" : left > 5 ? "var(--warn)" : "var(--down)";
   return (
-    <span className="relative flex size-10 shrink-0 items-center justify-center" title={`Эскалация через ${left} с`}>
+    <span className="relative flex size-10 shrink-0 items-center justify-center" title={t("Эскалация через {s} с", { s: left })}>
       <svg viewBox="0 0 36 36" className="absolute inset-0 -rotate-90" aria-hidden="true">
         <circle cx="18" cy="18" r={r} fill="none" stroke="var(--border)" strokeWidth="3" />
         <circle

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { dateFormat, LANGUAGES, setLang, t, tData, tn, useLang, type MsgKey } from "../i18n";
 import { fetchSummary, NotAllowedError, type BoardAlert, type BoardSummary, type BoardWard } from "./api";
 
 // Default until the server says otherwise (the task asks for every 1-2 seconds)
@@ -12,34 +13,27 @@ type State =
   | { kind: "forbidden" }
   | { kind: "ready"; summary: BoardSummary; receivedAt: number; failing: boolean };
 
-const PRIORITY_LABELS: Record<BoardAlert["priority"], string> = {
+// Translation keys: shown with t()
+const PRIORITY_LABELS: Record<BoardAlert["priority"], MsgKey> = {
   CRITICAL: "Критический",
   HIGH: "Высокий",
   LOW: "Низкий",
 };
 
-const TIME = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const CLOCK = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+const TIME: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit" };
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
 
 function waited(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const rest = String(s % 60).padStart(2, "0");
-  return h > 0 ? `${h} ч ${String(m).padStart(2, "0")} мин` : `${m}:${rest}`;
-}
-
-function beds(n: number): string {
-  const tens = n % 100;
-  const ones = n % 10;
-  if (tens >= 11 && tens <= 14) return "мест";
-  if (ones === 1) return "место";
-  if (ones >= 2 && ones <= 4) return "места";
-  return "мест";
+  return h > 0 ? t("{h} ч {m} мин", { h, m: String(m).padStart(2, "0") }) : `${m}:${rest}`;
 }
 
 /** Corridor board: occupancy and active alerts of every ward, no patient data. */
 export default function CorridorBoard() {
+  const lang = useLang();
   const [state, setState] = useState<State>({ kind: "loading", failed: false });
   const [now, setNow] = useState(() => Date.now());
 
@@ -72,6 +66,11 @@ export default function CorridorBoard() {
     };
   }, []);
 
+  // The browser tab title follows the language too
+  useEffect(() => {
+    document.title = `MedBase · ${t("Табло отделения")}`;
+  }, [lang]);
+
   // Waiting times and the clock move every second, between the server updates too
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -81,8 +80,8 @@ export default function CorridorBoard() {
   if (state.kind === "forbidden") {
     return (
       <main className="board board-message">
-        <h1>Этот экран не допущен к табло</h1>
-        <p>Табло открывается только во внутренней сети больницы или на зарегистрированном экране.</p>
+        <h1>{t("Этот экран не допущен к табло")}</h1>
+        <p>{t("Табло открывается только во внутренней сети больницы или на зарегистрированном экране.")}</p>
       </main>
     );
   }
@@ -97,33 +96,36 @@ export default function CorridorBoard() {
     <main className={lost ? "board board-lost" : "board"}>
       <header className="board-head">
         <div>
-          <h1>Табло отделения</h1>
+          <h1>{t("Табло отделения")}</h1>
           <p>
             {neverLoaded
-              ? "Подключение к серверу…"
+              ? t("Подключение к серверу…")
               : alerts === 0
-                ? "Активных оповещений нет"
-                : `Активных оповещений: ${alerts}`}
+                ? t("Активных оповещений нет")
+                : t("Активных оповещений: {n}", { n: alerts })}
           </p>
         </div>
-        <div className="board-clock" aria-label="Текущее время">
-          {CLOCK.format(now)}
+        <div className="board-head-side">
+          <BoardLanguage />
+          <div className="board-clock" aria-label={t("Текущее время")}>
+            {dateFormat(CLOCK).format(now)}
+          </div>
         </div>
       </header>
 
       {lost && (
         <div className="board-banner" role="alert">
-          <strong>Нет связи с сервером</strong>
+          <strong>{t("Нет связи с сервером")}</strong>
           <span>
             {ready
-              ? `Данные на ${TIME.format(ready.receivedAt)} могут быть устаревшими`
-              : "Данных пока нет, табло подключится само, когда сервер станет доступен"}
+              ? t("Данные на {time} могут быть устаревшими", { time: dateFormat(TIME).format(ready.receivedAt) })
+              : t("Данных пока нет, табло подключится само, когда сервер станет доступен")}
           </span>
         </div>
       )}
 
       {ready && (
-        <section className="board-grid" aria-label="Палаты">
+        <section className="board-grid" aria-label={t("Палаты")}>
           {ready.summary.wards.map((ward) => (
             <WardTile key={ward.ward_id} ward={ward} elapsed={lost ? 0 : elapsed} />
           ))}
@@ -133,9 +135,9 @@ export default function CorridorBoard() {
       <footer className="board-foot">
         <span>
           <span className={lost ? "board-dot board-dot-down" : "board-dot"} />
-          {lost ? "Связь потеряна" : neverLoaded ? "Подключение…" : "На связи, обновление каждые 1–2 с"}
+          {lost ? t("Связь потеряна") : neverLoaded ? t("Подключение…") : t("На связи, обновление каждые 1–2 с")}
         </span>
-        <span>Без данных пациентов</span>
+        <span>{t("Без данных пациентов")}</span>
       </footer>
     </main>
   );
@@ -147,10 +149,10 @@ function WardTile({ ward, elapsed }: { ward: BoardWard; elapsed: number }) {
   const top = ward.alerts[0]?.priority;
 
   return (
-    <article className={top ? `ward-tile ward-tile-${top}` : "ward-tile"} aria-label={ward.ward_name}>
+    <article className={top ? `ward-tile ward-tile-${top}` : "ward-tile"} aria-label={tData(ward.ward_name)}>
       <div className="ward-tile-head">
-        <h2>{ward.ward_name}</h2>
-        <span className="ward-tile-floor">этаж {ward.floor}</span>
+        <h2>{tData(ward.ward_name)}</h2>
+        <span className="ward-tile-floor">{t("этаж {n}", { n: ward.floor })}</span>
       </div>
 
       <div className="ward-tile-beds">
@@ -158,7 +160,7 @@ function WardTile({ ward, elapsed }: { ward: BoardWard; elapsed: number }) {
           {ward.occupied} / {ward.capacity}
         </span>
         <span className={full ? "ward-tile-free ward-tile-full" : "ward-tile-free"}>
-          {full ? "мест нет" : `свободно ${ward.available} ${beds(ward.available)}`}
+          {full ? t("мест нет") : tn("свободно {n} место|свободно {n} места|свободно {n} мест", ward.available)}
         </span>
       </div>
       <div className="ward-tile-meter" aria-hidden="true">
@@ -166,22 +168,36 @@ function WardTile({ ward, elapsed }: { ward: BoardWard; elapsed: number }) {
       </div>
 
       {ward.alerts.length === 0 ? (
-        <p className="ward-tile-calm">Оповещений нет</p>
+        <p className="ward-tile-calm">{t("Оповещений нет")}</p>
       ) : (
         <ul className="ward-tile-alerts">
           {ward.alerts.map((alert, i) => (
             <li key={i} className={`board-alert board-alert-${alert.priority}`}>
-              <span className="board-alert-priority">{PRIORITY_LABELS[alert.priority]}</span>
-              <span className="board-alert-wait">ждёт {waited(alert.waiting_seconds + elapsed)}</span>
+              <span className="board-alert-priority">{t(PRIORITY_LABELS[alert.priority])}</span>
+              <span className="board-alert-wait">{t("ждёт {time}", { time: waited(alert.waiting_seconds + elapsed) })}</span>
               <span className="board-alert-tags">
-                {alert.escalated && <span className="board-tag">Эскалировано</span>}
-                {alert.outside_call && <span className="board-tag board-tag-call">Вызван персонал не из палаты</span>}
-                {alert.no_nurse && <span className="board-tag board-tag-call">Никто на смене не назначен</span>}
+                {alert.escalated && <span className="board-tag">{t("Эскалировано")}</span>}
+                {alert.outside_call && <span className="board-tag board-tag-call">{t("Вызван персонал не из палаты")}</span>}
+                {alert.no_nurse && <span className="board-tag board-tag-call">{t("Никто на смене не назначен")}</span>}
               </span>
             </li>
           ))}
         </ul>
       )}
     </article>
+  );
+}
+
+/** RU | EN on the board; the board page has its own styles (board.css), not the app's. */
+function BoardLanguage() {
+  const lang = useLang();
+  return (
+    <div className="board-lang" role="group" aria-label={t("Язык интерфейса")}>
+      {LANGUAGES.map(({ code, short, name }) => (
+        <button key={code} type="button" lang={code} title={name} aria-pressed={code === lang} onClick={() => setLang(code)}>
+          {short}
+        </button>
+      ))}
+    </div>
   );
 }

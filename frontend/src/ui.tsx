@@ -3,6 +3,8 @@
 import { Alert, AlertDialog, Button, Card, Skeleton } from "@heroui/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { t } from "./i18n";
+
 export type Tone = "ok" | "warn" | "down";
 
 const TONE_TEXT: Record<Tone, string> = {
@@ -64,7 +66,7 @@ export function Initials({ name, size = "md" }: { name: string; size?: "md" | "l
 /** Grey outline of a screen while its data loads: counters on top, then cards. */
 export function ScreenSkeleton({ stats = 4, cards = 2 }: { stats?: number; cards?: number }) {
   return (
-    <div className="flex flex-col gap-5" aria-busy="true" aria-label="Загрузка">
+    <div className="flex flex-col gap-5" aria-busy="true" aria-label={t("Загрузка")}>
       {stats > 0 && (
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           {Array.from({ length: stats }, (_, i) => (
@@ -123,7 +125,7 @@ export function ConfirmDialog({
           <AlertDialog.Body className="text-sm text-[var(--muted)]">{children}</AlertDialog.Body>
           <AlertDialog.Footer>
             <Button variant="secondary" autoFocus isDisabled={busy} onPress={() => onOpenChange(false)}>
-              Отмена
+              {t("Отмена")}
             </Button>
             <Button variant="danger" isDisabled={busy} onPress={onConfirm}>
               {busy && busyLabel ? busyLabel : confirmLabel}
@@ -151,10 +153,10 @@ export function AnimatedNumber({ value, duration = 600 }: { value: number; durat
     let frame = 0;
     const began = performance.now();
     const step = (now: number) => {
-      const t = Math.min(1, (now - began) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
+      const progress = Math.min(1, (now - began) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
       setShown(Math.round(start + (value - start) * eased));
-      if (t < 1) frame = window.requestAnimationFrame(step);
+      if (progress < 1) frame = window.requestAnimationFrame(step);
     };
     frame = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(frame);
@@ -163,12 +165,12 @@ export function AnimatedNumber({ value, duration = 600 }: { value: number; durat
   return <>{shown}</>;
 }
 
-/** "12 с", "5 мин 03 с", "2 ч 05 мин"; "—" when there is nothing to show */
+/** "12 с", "5 мин 03 с", "2 ч 05 мин" ("12 s", "5 min 03 s"); "—" when there is nothing to show */
 export function formatDuration(seconds: number | null): string {
   if (seconds === null) return "—";
   const s = Math.round(seconds);
-  if (s < 60) return `${s} с`;
+  if (s < 60) return t("{s} с", { s });
   const minutes = Math.floor(s / 60);
-  if (minutes < 60) return `${minutes} мин ${String(s % 60).padStart(2, "0")} с`;
-  return `${Math.floor(minutes / 60)} ч ${String(minutes % 60).padStart(2, "0")} мин`;
+  if (minutes < 60) return t("{m} мин {s} с", { m: minutes, s: String(s % 60).padStart(2, "0") });
+  return t("{h} ч {m} мин", { h: Math.floor(minutes / 60), m: String(minutes % 60).padStart(2, "0") });
 }

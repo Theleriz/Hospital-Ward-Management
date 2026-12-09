@@ -6,6 +6,8 @@
 import { Card, Input, Label, ListBox, Select, TextField } from "@heroui/react";
 import type { FormEvent, ReactNode } from "react";
 
+import { t } from "./i18n";
+
 /** HeroUI Select keys cannot be empty: "" (nothing chosen) travels as this key */
 const NONE = "__none__";
 
@@ -258,8 +260,8 @@ export function ScoreTable({ rows }: { rows: [string, ReactNode][] }) {
       <table className="w-full border-collapse text-sm">
         <thead className="bg-[var(--surface-2)]">
           <tr>
-            <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Показатель</th>
-            <th className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">Баллы</th>
+            <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{t("Показатель")}</th>
+            <th className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-[var(--muted)]">{t("Баллы")}</th>
           </tr>
         </thead>
         <tbody>

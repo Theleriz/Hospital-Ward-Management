@@ -12,6 +12,7 @@ import {
   type Gender,
   type Ward,
 } from "./api";
+import { t, tData, tn } from "./i18n";
 import { SearchIcon } from "./icons";
 import { ConfirmDialog, Initials, Notice } from "./ui";
 import WardBoard from "./WardBoard";
@@ -19,7 +20,7 @@ import WardBoard from "./WardBoard";
 type NoticeState = { kind: "ok" | "error"; text: string } | null;
 
 function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Сервер недоступен";
+  return error instanceof ApiError ? error.message : t("Сервер недоступен");
 }
 
 function formatDate(iso: string): string {
@@ -90,7 +91,7 @@ function NewAdmissionForm({ wards, onDone, onError }: ActionProps) {
         gender: form.gender === NO_GENDER ? null : form.gender,
         ward_id: Number(form.ward_id),
       });
-      onDone(`${admission.full_name} госпитализирован(а) в палату «${admission.ward_name}»`);
+      onDone(t("{name} госпитализирован(а) в палату «{ward}»", { name: admission.full_name, ward: tData(admission.ward_name) }));
       setForm(EMPTY_FORM);
     } catch (error) {
       onError(error);
@@ -102,8 +103,8 @@ function NewAdmissionForm({ wards, onDone, onError }: ActionProps) {
   return (
     <Card>
       <Card.Header>
-        <Card.Title render={(props) => <h2 {...props} />}>Новая госпитализация</Card.Title>
-        <Card.Description>Если пациент с таким телефоном уже был в больнице, используется его карточка.</Card.Description>
+        <Card.Title render={(props) => <h2 {...props} />}>{t("Новая госпитализация")}</Card.Title>
+        <Card.Description>{t("Если пациент с таким телефоном уже был в больнице, используется его карточка.")}</Card.Description>
       </Card.Header>
       <Card.Content>
         <form className="grid gap-4 md:grid-cols-2 xl:grid-cols-4" onSubmit={onSubmit}>
@@ -115,15 +116,15 @@ function NewAdmissionForm({ wards, onDone, onError }: ActionProps) {
             minLength={2}
             fullWidth
           >
-            <Label>ФИО</Label>
-            <Input placeholder="Фамилия Имя Отчество" />
+            <Label>{t("ФИО")}</Label>
+            <Input placeholder={t("Фамилия Имя Отчество")} />
           </TextField>
           <TextField type="date" value={form.dob} onChange={set("dob")} isRequired fullWidth>
-            <Label>Дата рождения</Label>
+            <Label>{t("Дата рождения")}</Label>
             <Input />
           </TextField>
           <TextField type="tel" value={form.phone} onChange={set("phone")} isRequired fullWidth>
-            <Label>Телефон</Label>
+            <Label>{t("Телефон")}</Label>
             <Input placeholder="+77015550000" />
           </TextField>
           <Select
@@ -131,29 +132,29 @@ function NewAdmissionForm({ wards, onDone, onError }: ActionProps) {
             onSelectionChange={(key) => key !== null && set("gender")(String(key))}
             fullWidth
           >
-            <Label>Пол</Label>
+            <Label>{t("Пол")}</Label>
             <Select.Trigger>
               <Select.Value />
               <Select.Indicator />
             </Select.Trigger>
             <Select.Popover>
               <ListBox>
-                <ListBox.Item id={NO_GENDER} textValue="не указан">
-                  не указан
+                <ListBox.Item id={NO_GENDER} textValue={t("не указан")}>
+                  {t("не указан")}
                 </ListBox.Item>
-                <ListBox.Item id="Female" textValue="женский">
-                  женский
+                <ListBox.Item id="Female" textValue={t("женский")}>
+                  {t("женский")}
                 </ListBox.Item>
-                <ListBox.Item id="Male" textValue="мужской">
-                  мужской
+                <ListBox.Item id="Male" textValue={t("мужской")}>
+                  {t("мужской")}
                 </ListBox.Item>
               </ListBox>
             </Select.Popover>
           </Select>
-          <WardSelect label="Палата" wards={wards} value={form.ward_id} onChange={set("ward_id")} />
+          <WardSelect label={t("Палата")} wards={wards} value={form.ward_id} onChange={set("ward_id")} />
           <div className="md:col-span-2 xl:col-span-4">
             <Button type="submit" isDisabled={submitting || !form.ward_id}>
-              {submitting ? "Сохранение…" : "Госпитализировать"}
+              {submitting ? t("Сохранение…") : t("Госпитализировать")}
             </Button>
           </div>
         </form>
@@ -178,8 +179,8 @@ function WardSelect({
   const shown = wards.filter((w) => w.ward_id !== exclude);
   return (
     <Select
-      aria-label={label ? undefined : "Палата для перевода"}
-      placeholder="выберите палату"
+      aria-label={label ? undefined : t("Палата для перевода")}
+      placeholder={t("выберите палату")}
       selectedKey={value || null}
       onSelectionChange={(key) => key !== null && onChange(String(key))}
       disabledKeys={shown.filter((w) => w.available === 0).map((w) => String(w.ward_id))}
@@ -195,11 +196,11 @@ function WardSelect({
       <Select.Popover>
         <ListBox>
           {shown.map((w) => (
-            <ListBox.Item key={w.ward_id} id={String(w.ward_id)} textValue={w.ward_name}>
+            <ListBox.Item key={w.ward_id} id={String(w.ward_id)} textValue={tData(w.ward_name)}>
               <div className="flex w-full items-center justify-between gap-3">
-                <span>{w.ward_name}</span>
+                <span>{tData(w.ward_name)}</span>
                 <span className={`text-xs ${w.available === 0 ? "text-[var(--down)]" : "text-[var(--ok)]"}`}>
-                  {w.available === 0 ? "мест нет" : `свободно ${w.available}`}
+                  {w.available === 0 ? t("мест нет") : t("свободно {n}", { n: w.available })}
                 </span>
               </div>
             </ListBox.Item>
@@ -223,32 +224,32 @@ function PatientsTable({ admissions, ...actions }: ActionProps & { admissions: A
   return (
     <Card>
       <Card.Header className="flex flex-row flex-wrap items-center justify-between gap-3">
-        <Card.Title render={(props) => <h2 {...props} />}>Сейчас в отделении</Card.Title>
-        <Chip variant="soft">{admissions.length} пациентов</Chip>
+        <Card.Title render={(props) => <h2 {...props} />}>{t("Сейчас в отделении")}</Card.Title>
+        <Chip variant="soft">{tn("{n} пациент|{n} пациента|{n} пациентов", admissions.length)}</Chip>
       </Card.Header>
       <Card.Content className="flex flex-col gap-3">
-        <TextField aria-label="Поиск пациента" value={filter} onChange={setFilter} className="max-w-md" fullWidth>
+        <TextField aria-label={t("Поиск пациента")} value={filter} onChange={setFilter} className="max-w-md" fullWidth>
           <div className="relative">
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]">
               <SearchIcon size={18} />
             </span>
-            <Input type="search" placeholder="Поиск по ФИО или телефону" className="w-full pl-10" />
+            <Input type="search" placeholder={t("Поиск по ФИО или телефону")} className="w-full pl-10" />
           </div>
         </TextField>
         {shown.length === 0 ? (
           <p className="m-0 py-6 text-center text-[var(--muted)]">
-            {admissions.length ? "Никого не найдено" : "В отделении нет пациентов"}
+            {admissions.length ? t("Никого не найдено") : t("В отделении нет пациентов")}
           </p>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
             <table className="w-full border-collapse text-sm">
               <thead className="bg-[var(--surface-2)]">
                 <tr>
-                  <th className={TH}>Пациент</th>
-                  <th className={TH}>Телефон</th>
-                  <th className={TH}>Палата</th>
-                  <th className={TH}>Поступил(а)</th>
-                  <th className={TH} aria-label="Действия" />
+                  <th className={TH}>{t("Пациент")}</th>
+                  <th className={TH}>{t("Телефон")}</th>
+                  <th className={TH}>{t("Палата")}</th>
+                  <th className={TH}>{t("Поступил(а)")}</th>
+                  <th className={TH} aria-label={t("Действия")} />
                 </tr>
               </thead>
               <tbody>
@@ -286,13 +287,13 @@ function PatientRow({ admission, wards, onDone, onError }: ActionProps & { admis
   const transfer = () =>
     run(async () => {
       const moved = await transferPatient(admission.patient_id, Number(target));
-      return `${admission.full_name} переведён(а) в палату «${moved.ward_name}»`;
+      return t("{name} переведён(а) в палату «{ward}»", { name: admission.full_name, ward: tData(moved.ward_name) });
     });
 
   const discharge = () =>
     run(async () => {
       await dischargePatient(admission.patient_id);
-      return `${admission.full_name} выписан(а)`;
+      return t("{name} выписан(а)", { name: admission.full_name });
     });
 
   return (
@@ -302,14 +303,14 @@ function PatientRow({ admission, wards, onDone, onError }: ActionProps & { admis
           <Initials name={admission.full_name} />
           <div className="flex flex-col">
             <strong className="whitespace-nowrap text-[var(--text)]">{admission.full_name}</strong>
-            <span className="text-xs text-[var(--muted)]">р. {formatDate(admission.dob)}</span>
+            <span className="text-xs text-[var(--muted)]">{t("р. {date}", { date: formatDate(admission.dob) })}</span>
           </div>
         </div>
       </td>
       <td className={`${TD} tabular-nums`}>{admission.phone ?? "—"}</td>
       <td className={TD}>
         <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
-          {admission.ward_name}
+          {tData(admission.ward_name)}
         </Chip>
       </td>
       <td className={`${TD} tabular-nums`}>{formatDate(admission.admit_date)}</td>
@@ -318,10 +319,10 @@ function PatientRow({ admission, wards, onDone, onError }: ActionProps & { admis
           {(mode === "view" || mode === "discharge") && (
             <>
               <Button size="sm" variant="secondary" onPress={() => setMode("transfer")}>
-                Перевести
+                {t("Перевести")}
               </Button>
               <Button size="sm" variant="ghost" className="text-[var(--down)]" onPress={() => setMode("discharge")}>
-                Выписать
+                {t("Выписать")}
               </Button>
             </>
           )}
@@ -329,10 +330,10 @@ function PatientRow({ admission, wards, onDone, onError }: ActionProps & { admis
             <>
               <WardSelect wards={wards} value={target} onChange={setTarget} exclude={admission.ward_id} />
               <Button size="sm" onPress={transfer} isDisabled={busy || !target}>
-                Перевести
+                {t("Перевести")}
               </Button>
               <Button size="sm" variant="secondary" onPress={() => setMode("view")} isDisabled={busy}>
-                Отмена
+                {t("Отмена")}
               </Button>
             </>
           )}
@@ -340,13 +341,16 @@ function PatientRow({ admission, wards, onDone, onError }: ActionProps & { admis
         <ConfirmDialog
           isOpen={mode === "discharge"}
           onOpenChange={(open) => !open && setMode("view")}
-          title="Выписать пациента?"
-          confirmLabel="Да, выписать"
-          busyLabel="Выписка…"
+          title={t("Выписать пациента?")}
+          confirmLabel={t("Да, выписать")}
+          busyLabel={t("Выписка…")}
           busy={busy}
           onConfirm={discharge}
         >
-          {admission.full_name} будет выписан(а) из палаты «{admission.ward_name}», место освободится сразу.
+          {t("{name} будет выписан(а) из палаты «{ward}», место освободится сразу.", {
+            name: admission.full_name,
+            ward: tData(admission.ward_name),
+          })}
         </ConfirmDialog>
       </td>
     </tr>
