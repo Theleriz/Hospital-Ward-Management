@@ -8,6 +8,7 @@ England's Maternal Care Bundle, section 2.1.
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 from typing import Any
+from app.i18n import current_lang, tr
 
 
 SOURCE_URL = "https://bmjmedicine.bmj.com/content/3/1/e000748"
@@ -24,6 +25,15 @@ CONCERN_LABELS = {
     "VAGINAL_BLEEDING": "Значимое влагалищное кровотечение",
     "REDUCED_URINE_OUTPUT": "Снижение диуреза",
     "ALTERED_CONSCIOUSNESS": "Снижение уровня сознания или реакции",
+}
+CONCERN_LABELS_EN = {
+    "HEALTHCARE_PROFESSIONAL": "Healthcare professional concern",
+    "WOMAN_FAMILY": "Concern of the woman or family",
+    "SIGNIFICANT_THERAPY": "Significant additional therapy, e.g. oxygen",
+    "INCREASED_PAIN": "Increasing pain or need for pain relief",
+    "VAGINAL_BLEEDING": "Significant vaginal bleeding",
+    "REDUCED_URINE_OUTPUT": "Reduced urine output",
+    "ALTERED_CONSCIOUSNESS": "Reduced level of consciousness or responsiveness",
 }
 
 
@@ -121,28 +131,28 @@ def assess_maternal_mews(
 ) -> dict[str, Any]:
     """Assess an explicitly confirmed pregnancy/recent birth; never raises alerts."""
     if not active_admission:
-        return _review("Нет активной госпитализации. Передайте случай на проверку персоналу.")
+        return _review(tr("Нет активной госпитализации. Передайте случай на проверку персоналу.", "No active admission. Pass the case to staff for review."))
     if status_confirmed is not True or maternal_status not in ("PREGNANT", "POSTPARTUM"):
-        return _review("Подтвердите беременность или укажите дату и время родов.")
+        return _review(tr("Подтвердите беременность или укажите дату и время родов.", "Confirm the pregnancy or give the date and time of birth."))
 
     evaluation_time = _aware_utc(evaluated_at)
     if evaluation_time is None:
-        return _review("Не удалось подтвердить время оценки. Передайте случай на проверку персоналу.")
+        return _review(tr("Не удалось подтвердить время оценки. Передайте случай на проверку персоналу.", "Could not confirm the assessment time. Pass the case to staff for review."))
 
     postpartum_elapsed: timedelta | None = None
     if maternal_status == "PREGNANT":
         if delivery_at is not None:
-            return _review("Данные противоречат друг другу: для подтверждённой беременности указана дата родов.")
+            return _review(tr("Данные противоречат друг другу: для подтверждённой беременности указана дата родов.", "The data conflict: a birth date is given for a confirmed pregnancy."))
         pulse_rule = "ANTENATAL"
     else:
         birth_time = _aware_utc(delivery_at)
         if birth_time is None:
-            return _review("Для послеродовой оценки нужны дата и время родов с часовым поясом.")
+            return _review(tr("Для послеродовой оценки нужны дата и время родов с часовым поясом.", "A postnatal assessment needs the date and time of birth with a time zone."))
         postpartum_elapsed = evaluation_time - birth_time
         if postpartum_elapsed < timedelta(0):
-            return _review("Дата и время родов находятся в будущем. Проверьте данные.")
+            return _review(tr("Дата и время родов находятся в будущем. Проверьте данные.", "The date and time of birth are in the future. Check the data."))
         if postpartum_elapsed > POSTPARTUM_SCOPE:
-            return _review("После родов прошло больше 4 недель. Эта версия MEWS не применима.")
+            return _review(tr("После родов прошло больше 4 недель. Эта версия MEWS не применима.", "More than 4 weeks have passed since the birth. This MEWS version does not apply."))
         pulse_rule = "POSTPARTUM_48H_PLUS" if postpartum_elapsed >= POSTPARTUM_PULSE_START else "POSTPARTUM_UNDER_48H"
 
     required = (
@@ -151,20 +161,20 @@ def assess_maternal_mews(
     )
     missing = [name for name, _ in required if measurements.get(name) is None]
     if missing:
-        return _review("Не хватает обязательных измерений. Проверьте показатели и отправьте случай персоналу.")
+        return _review(tr("Не хватает обязательных измерений. Проверьте показатели и отправьте случай персоналу.", "Required measurements are missing. Check the readings and send the case to staff."))
     if measurements.get("measurements_confirmed") is not True:
-        return _review("Измерения не подтверждены. Проверьте их перед оценкой.")
+        return _review(tr("Измерения не подтверждены. Проверьте их перед оценкой.", "Measurements not confirmed. Check them before the assessment."))
     if measurements.get("additional_concerns_confirmed") is not True:
-        return _review("Не подтверждена проверка дополнительных признаков.")
+        return _review(tr("Не подтверждена проверка дополнительных признаков.", "The additional concerns check is not confirmed."))
 
     for name, integer in required:
         if not _numeric(measurements[name], integer=integer):
-            return _review("Есть некорректное или противоречивое измерение. Передайте случай на проверку персоналу.")
+            return _review(tr("Есть некорректное или противоречивое измерение. Передайте случай на проверку персоналу.", "A measurement is invalid or contradictory. Pass the case to staff for review."))
     if measurements["spo2"] > 100:
-        return _review("SpO₂ вне допустимого диапазона. Проверьте измерение.")
+        return _review(tr("SpO₂ вне допустимого диапазона. Проверьте измерение.", "SpO₂ is out of the allowed range. Check the measurement."))
     temperature_tenths = measurements["temperature"] * 10
     if not 25 <= measurements["temperature"] <= 45 or abs(temperature_tenths - round(temperature_tenths)) > 1e-6:
-        return _review("Температура не соответствует поддерживаемой точности 0,1 °C. Проверьте измерение.")
+        return _review(tr("Температура не соответствует поддерживаемой точности 0,1 °C. Проверьте измерение.", "The temperature does not match the supported 0.1 °C precision. Check the measurement."))
 
     pulse_scorer = _score_postpartum_pulse if pulse_rule == "POSTPARTUM_48H_PLUS" else _score_antenatal_pulse
     component_scores = {
@@ -181,14 +191,15 @@ def assess_maternal_mews(
 
     concerns = measurements.get("additional_concerns")
     if not isinstance(concerns, list) or any(code not in CONCERN_LABELS for code in concerns):
-        return _review("Дополнительные признаки не указаны корректно. Передайте случай на проверку персоналу.")
+        return _review(tr("Дополнительные признаки не указаны корректно. Передайте случай на проверку персоналу.", "Additional concerns are not given correctly. Pass the case to staff for review."))
     if concerns:
         if score < 2:
             level_index = max(level_index, 1)
         elif score > 2:
             level_index = min(level_index + 1, len(levels) - 1)
-    concern_names = [CONCERN_LABELS[code] for code in concerns]
-    reason = ("Дополнительные признаки: " + "; ".join(concern_names)) if concern_names else ""
+    labels = CONCERN_LABELS_EN if current_lang() == "en" else CONCERN_LABELS
+    concern_names = [labels[code] for code in concerns]
+    reason = (tr("Дополнительные признаки: ", "Additional concerns: ") + "; ".join(concern_names)) if concern_names else ""
 
     return {
         "status": "CLASSIFIED",

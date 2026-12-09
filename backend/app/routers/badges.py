@@ -10,6 +10,7 @@ from psycopg import Connection, errors
 from pydantic import BaseModel
 
 from app.auth import Role, User, require_roles, role_db
+from app.i18n import tr
 
 router = APIRouter(prefix="/api/badges", tags=["badges"])
 
@@ -45,5 +46,5 @@ def reissue(
     try:
         conn.execute("SELECT fn_ReissueBadge(%s, %s)", (person_id, user.account_id))
     except errors.NoDataFound:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Сотрудник {person_id} не найден") from None
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Сотрудник {person_id} не найден", f"Staff member {person_id} not found")) from None
     return next(b for b in list_badges(conn) if b.person_id == person_id)

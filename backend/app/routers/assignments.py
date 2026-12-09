@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import Role, User, require_roles, role_db
 from app.db_errors import database_rules
+from app.i18n import tr
 
 router = APIRouter(prefix="/api/assignments", tags=["assignments"])
 
@@ -123,7 +124,7 @@ def wards_from_rows(rows) -> list[WardAssignment]:
 def get_ward(conn: Connection, ward_id: int) -> WardAssignment:
     rows = conn.execute(WARD_SQL + ' WHERE w."WardID" = %s' + WARD_ORDER, (ward_id,)).fetchall()
     if not rows:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Палата {ward_id} не найдена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Палата {ward_id} не найдена", f"Ward {ward_id} not found"))
     return wards_from_rows(rows)[0]
 
 
@@ -132,7 +133,7 @@ def get_nurse(conn: Connection, nurse_id: str) -> NurseOption:
         'SELECT "NurseID", "FullName", "Role", "Status" FROM "Nurse" WHERE "NurseID" = %s', (nurse_id,)
     ).fetchone()
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Медсестра {nurse_id} не найдена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Медсестра {nurse_id} не найдена", f"Nurse {nurse_id} not found"))
     return NurseOption(nurse_id=row[0], full_name=row[1], role=row[2], status=row[3])
 
 
@@ -140,7 +141,7 @@ def nurse_on_shift(conn: Connection, nurse_id: str) -> NurseOption:
     nurse = get_nurse(conn, nurse_id)
     if nurse.status == "OffShift":
         raise HTTPException(
-            status.HTTP_409_CONFLICT, f"{nurse.full_name} сейчас не на смене, назначить её на палату нельзя"
+            status.HTTP_409_CONFLICT, tr(f"{nurse.full_name} сейчас не на смене, назначить её на палату нельзя", f"{nurse.full_name} is off shift and cannot be assigned to a ward")
         )
     return nurse
 
@@ -190,8 +191,10 @@ def add_nurse(
     if ward.primary_nurse_id == body.nurse_id:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"{nurse.full_name} — основная медсестра палаты «{ward.ward_name}». "
-            "Чтобы сделать её дополнительной, сначала назначьте другую основную",
+            tr(f"{nurse.full_name} — основная медсестра палаты «{ward.ward_name}». "
+               "Чтобы сделать её дополнительной, сначала назначьте другую основную",
+               f"{nurse.full_name} is the primary nurse of “{ward.ward_name}”. "
+               "Assign another primary nurse first to make her additional"),
         )
     if any(n.nurse_id == body.nurse_id for n in ward.nurses):
         return ward
@@ -216,12 +219,14 @@ def remove_nurse(
     ward = get_ward(conn, ward_id)
     assigned = next((n for n in ward.nurses if n.nurse_id == nurse_id), None)
     if assigned is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Медсестра {nurse_id} не работает в палате «{ward.ward_name}»")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Медсестра {nurse_id} не работает в палате «{ward.ward_name}»", f"Nurse {nurse_id} does not work in “{ward.ward_name}”"))
     if assigned.is_primary:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"{assigned.full_name} — основная медсестра палаты «{ward.ward_name}». "
-            "Сначала назначьте другую основную",
+            tr(f"{assigned.full_name} — основная медсестра палаты «{ward.ward_name}». "
+               "Сначала назначьте другую основную",
+               f"{assigned.full_name} is the primary nurse of “{ward.ward_name}”. "
+               "Assign another primary nurse first"),
         )
 
     with database_rules():
@@ -279,7 +284,7 @@ def handover(
               for r in conn.execute(NURSES_SQL).fetchall()}
     unknown = [nurse_id for nurse_id in incoming if nurse_id not in nurses]
     if unknown:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Медсестра {unknown[0]} не найдена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Медсестра {unknown[0]} не найдена", f"Nurse {unknown[0]} not found"))
 
     # Everyone on shift who is not in the new shift leaves; the head nurse doing it stays
     went_off = [n for n in nurses.values()
