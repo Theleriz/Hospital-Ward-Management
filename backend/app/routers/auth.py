@@ -7,6 +7,7 @@ from psycopg_pool import PoolTimeout
 
 from app.auth import SESSION_KEY, User, authenticate, current_user
 from app.config import settings
+from app.i18n import current_lang, plural_en, plural_ru, tr
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -22,26 +23,25 @@ class LoginRequest(BaseModel):
     def badge_is_not_blank(cls, value: str) -> str:
         value = value.strip()
         if not value:
-            raise ValueError('Бейдж не должен быть пустым')
+            raise ValueError(tr('Бейдж не должен быть пустым', 'The badge must not be empty'))
         return value
-
-
-def _plural_ru(value: int, one: str, few: str, many: str) -> str:
-    if 11 <= value % 100 <= 14:
-        return many
-    if value % 10 == 1:
-        return one
-    return few if 2 <= value % 10 <= 4 else many
 
 
 def _lockout_message(retry_after: int) -> str:
     attempts = settings.login_max_failures
-    attempt_word = _plural_ru(attempts, "неудачная попытка", "неудачные попытки", "неудачных попыток")
+    if current_lang() == "en":
+        if retry_after < 60:
+            remaining = f"{retry_after} {plural_en(retry_after, 'second', 'seconds')}"
+        else:
+            minutes = (retry_after + 59) // 60
+            remaining = f"{minutes} {plural_en(minutes, 'minute', 'minutes')}"
+        return f"{attempts} failed sign-in {plural_en(attempts, 'attempt', 'attempts')}! Try again in {remaining}."
+    attempt_word = plural_ru(attempts, "неудачная попытка", "неудачные попытки", "неудачных попыток")
     if retry_after < 60:
-        remaining = f"{retry_after} {_plural_ru(retry_after, 'секунду', 'секунды', 'секунд')}"
+        remaining = f"{retry_after} {plural_ru(retry_after, 'секунду', 'секунды', 'секунд')}"
     else:
         minutes = (retry_after + 59) // 60
-        remaining = f"{minutes} {_plural_ru(minutes, 'минуту', 'минуты', 'минут')}"
+        remaining = f"{minutes} {plural_ru(minutes, 'минуту', 'минуты', 'минут')}"
     return f"У вас {attempts} {attempt_word} входа! Повторите попытку через {remaining}."
 
 
@@ -49,14 +49,14 @@ def _lockout_message(retry_after: int) -> str:
 def login(body: LoginRequest, request: Request) -> User:
     badge_id = body.badge_id.strip()
     if body.pin is None and not settings.demo_badge_login:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Введите PIN")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, tr("Введите PIN", "Enter your PIN"))
 
     try:
         with request.app.state.pool.connection() as conn:
             result = authenticate(conn, badge_id, body.pin)
         # The context above committed the failed-attempt counter too.
     except (DatabaseError, PoolTimeout):
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, 'Вход временно недоступен') from None
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, tr('Вход временно недоступен', 'Sign-in is temporarily unavailable')) from None
 
     if result.retry_after:
         raise HTTPException(
@@ -67,7 +67,7 @@ def login(body: LoginRequest, request: Request) -> User:
 
     if result.user is None:
         # Same answer for an unknown badge and a wrong PIN
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный бейдж или PIN")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, tr("Неверный бейдж или PIN", "Wrong badge or PIN"))
 
     request.session.clear()
     request.session[SESSION_KEY] = result.user.model_dump(mode="json")

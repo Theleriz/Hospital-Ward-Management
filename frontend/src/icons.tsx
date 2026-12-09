@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock,
   DisplayPulse,
+  Globe,
   LayoutCellsLarge,
   Magnifier,
   Moon,
@@ -63,3 +64,4 @@ export const ReportIcon = icon(ChartColumn);
 export const RefreshIcon = icon(ArrowsRotateRight);
 export const ChevronIcon = icon(ChevronRight);
 export const MenuIcon = icon(Bars);
+export const LanguageIcon = icon(Globe);

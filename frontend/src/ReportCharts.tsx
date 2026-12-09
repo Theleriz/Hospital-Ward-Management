@@ -20,15 +20,17 @@ import {
 } from "recharts";
 
 import type { AlertReport, HistoryAlert, Priority } from "./api";
+import { dateFormat, t, tData, type MsgKey } from "./i18n";
 import { formatDuration } from "./ui";
 
 const STACK: Priority[] = ["CRITICAL", "HIGH", "LOW"]; // bottom to top: the most urgent sits on the baseline
-const PRIORITY_NAMES: Record<Priority, string> = {
+// Translation keys: shown with t()
+const PRIORITY_NAMES: Record<Priority, MsgKey> = {
   CRITICAL: "Критические",
   HIGH: "Высокие",
   LOW: "Низкие",
 };
-const ONE_PRIORITY: Record<Priority, string> = { CRITICAL: "критическое", HIGH: "высокое", LOW: "низкое" };
+const ONE_PRIORITY: Record<Priority, MsgKey> = { CRITICAL: "критическое", HIGH: "высокое", LOW: "низкое" };
 const PRIORITY_FILL: Record<Priority, string> = {
   CRITICAL: "var(--chart-critical)",
   HIGH: "var(--chart-high)",
@@ -36,20 +38,11 @@ const PRIORITY_FILL: Record<Priority, string> = {
 };
 
 const TICK = { fill: "var(--muted)", fontSize: 12 };
-const HOUR = new Intl.DateTimeFormat("ru-RU", {
-  hour: "2-digit",
-  minute: "2-digit",
-});
-const DAY = new Intl.DateTimeFormat("ru-RU", {
-  day: "2-digit",
-  month: "2-digit",
-});
-const DAY_HOUR = new Intl.DateTimeFormat("ru-RU", {
-  day: "2-digit",
-  month: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+// Date formats in the interface language (i18n.dateFormat)
+const HOUR = (): Intl.DateTimeFormat => dateFormat({ hour: "2-digit", minute: "2-digit" });
+const DAY = (): Intl.DateTimeFormat => dateFormat({ day: "2-digit", month: "2-digit" });
+const DAY_HOUR = (): Intl.DateTimeFormat =>
+  dateFormat({ day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 type Bucket = {
   start: number;
@@ -79,7 +72,7 @@ export function alertBuckets(report: AlertReport): Bucket[] {
   }
   const buckets: Bucket[] = starts.map((start) => ({
     start,
-    label: (hourly ? HOUR : DAY).format(start),
+    label: (hourly ? HOUR() : DAY()).format(start),
     total: 0,
     top: null,
     CRITICAL: 0,
@@ -140,12 +133,12 @@ function LegendText(value: string) {
 
 /** Stacked bars: how many alerts came in each hour or day, split by priority. */
 export function AlertsOverTime({ report }: { report: AlertReport }) {
-  if (report.alerts.length === 0) return <Empty>За период оповещений не было</Empty>;
+  if (report.alerts.length === 0) return <Empty>{t("За период оповещений не было")}</Empty>;
   const data = alertBuckets(report);
   const hourly = report.hours <= 24;
 
   return (
-    <ChartFrame height={260} label="Оповещения по времени и приоритетам">
+    <ChartFrame height={260} label={t("Оповещения по времени и приоритетам")}>
       <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -16 }} barCategoryGap="18%">
         <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 3" />
         <XAxis dataKey="label" tick={TICK} tickLine={false} axisLine={false} minTickGap={16} />
@@ -158,11 +151,11 @@ export function AlertsOverTime({ report }: { report: AlertReport }) {
             const end = new Date(b.start);
             if (hourly) end.setHours(end.getHours() + 1);
             return (
-              <TooltipBox title={hourly ? `${b.label}–${HOUR.format(end)}` : b.label}>
+              <TooltipBox title={hourly ? `${b.label}–${HOUR().format(end)}` : b.label}>
                 {STACK.map((p) => (
-                  <TooltipRow key={p} colour={PRIORITY_FILL[p]} label={PRIORITY_NAMES[p]} value={b[p]} />
+                  <TooltipRow key={p} colour={PRIORITY_FILL[p]} label={t(PRIORITY_NAMES[p])} value={b[p]} />
                 ))}
-                <TooltipRow label="Всего" value={b.total} />
+                <TooltipRow label={t("Всего")} value={b.total} />
               </TooltipBox>
             );
           }}
@@ -172,7 +165,7 @@ export function AlertsOverTime({ report }: { report: AlertReport }) {
           <Bar
             key={p}
             dataKey={p}
-            name={PRIORITY_NAMES[p]}
+            name={t(PRIORITY_NAMES[p])}
             stackId="alerts"
             fill={PRIORITY_FILL[p]}
             stroke="var(--surface)"
@@ -192,9 +185,9 @@ type ResponsePoint = { t: number; seconds: number; alert: HistoryAlert };
 
 /** Short axis label: "30 с", "2 мин", "1 ч". */
 function shortDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)} с`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} мин`;
-  return `${Math.round(seconds / 3600)} ч`;
+  if (seconds < 60) return t("{s} с", { s: Math.round(seconds) });
+  if (seconds < 3600) return t("{m} мин", { m: Math.round(seconds / 60) });
+  return t("{h} ч", { h: Math.round(seconds / 3600) });
 }
 
 const DURATION_STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400];
@@ -216,14 +209,14 @@ export function ResponseTimes({ report }: { report: AlertReport }) {
       seconds: a.response_seconds!,
       alert: a,
     }));
-  if (points.length === 0) return <Empty>Подтверждённых оповещений пока нет</Empty>;
+  if (points.length === 0) return <Empty>{t("Подтверждённых оповещений пока нет")}</Empty>;
 
   const hourly = report.hours <= 24;
   const domain = [Date.parse(report.since), Date.parse(report.generated_at)];
   const ticks = durationTicks(Math.max(report.target_seconds * 1.5, ...points.map((p) => p.seconds)));
 
   return (
-    <ChartFrame height={260} label="Время реакции на оповещения">
+    <ChartFrame height={260} label={t("Время реакции на оповещения")}>
       <ScatterChart margin={{ top: 8, right: 12, bottom: 0, left: -4 }}>
         <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
         <XAxis
@@ -234,7 +227,7 @@ export function ResponseTimes({ report }: { report: AlertReport }) {
           tick={TICK}
           tickLine={false}
           axisLine={false}
-          tickFormatter={(t: number) => (hourly ? HOUR : DAY).format(t)}
+          tickFormatter={(time: number) => (hourly ? HOUR() : DAY()).format(time)}
           minTickGap={24}
         />
         <YAxis
@@ -253,7 +246,7 @@ export function ResponseTimes({ report }: { report: AlertReport }) {
           stroke="var(--muted)"
           strokeDasharray="4 4"
           label={{
-            value: `норма ${report.target_seconds} с`,
+            value: t("норма {s} с", { s: report.target_seconds }),
             position: "insideTopRight",
             fill: "var(--muted)",
             fontSize: 12,
@@ -268,11 +261,11 @@ export function ResponseTimes({ report }: { report: AlertReport }) {
             return (
               <TooltipBox title={p.alert.alert_id}>
                 <span>
-                  {p.alert.ward_name} · {ONE_PRIORITY[p.alert.priority]}
+                  {tData(p.alert.ward_name)} · {t(ONE_PRIORITY[p.alert.priority])}
                 </span>
-                <TooltipRow label="Пришло" value={DAY_HOUR.format(p.t)} />
+                <TooltipRow label={t("Пришло")} value={DAY_HOUR().format(p.t)} />
                 <TooltipRow
-                  label={late ? "Реакция · дольше нормы" : "Реакция · в норме"}
+                  label={late ? t("Реакция · дольше нормы") : t("Реакция · в норме")}
                   value={formatDuration(p.seconds)}
                 />
               </TooltipBox>
@@ -294,11 +287,11 @@ export function ResponseTimes({ report }: { report: AlertReport }) {
   );
 }
 
-const LOAD_BARS = [
+const LOAD_BARS: { key: "assigned" | "acknowledged" | "escalated_away"; name: MsgKey; fill: string }[] = [
   { key: "assigned", name: "Назначено", fill: "var(--chart-1)" },
   { key: "acknowledged", name: "Подтверждено", fill: "var(--chart-2)" },
   { key: "escalated_away", name: "Ушло другой", fill: "var(--chart-3)" },
-] as const;
+];
 
 /** Grouped bars per nurse: alerts given to her, confirmed by her, passed on after 30 s. */
 export function NurseLoad({ report }: { report: AlertReport }) {
@@ -306,7 +299,7 @@ export function NurseLoad({ report }: { report: AlertReport }) {
   if (rows.length === 0) return null;
 
   return (
-    <ChartFrame height={56 + rows.length * 52} label="Нагрузка медсестёр">
+    <ChartFrame height={56 + rows.length * 52} label={t("Нагрузка медсестёр")}>
       <BarChart
         data={rows}
         layout="vertical"
@@ -325,9 +318,9 @@ export function NurseLoad({ report }: { report: AlertReport }) {
             return (
               <TooltipBox title={n.full_name}>
                 {LOAD_BARS.map((b) => (
-                  <TooltipRow key={b.key} colour={b.fill} label={b.name} value={n[b.key]} />
+                  <TooltipRow key={b.key} colour={b.fill} label={t(b.name)} value={n[b.key]} />
                 ))}
-                <TooltipRow label="Средняя реакция" value={formatDuration(n.avg_response_seconds)} />
+                <TooltipRow label={t("Средняя реакция")} value={formatDuration(n.avg_response_seconds)} />
               </TooltipBox>
             );
           }}
@@ -337,7 +330,7 @@ export function NurseLoad({ report }: { report: AlertReport }) {
           <Bar
             key={b.key}
             dataKey={b.key}
-            name={b.name}
+            name={t(b.name)}
             fill={b.fill}
             radius={[0, 4, 4, 0]}
             maxBarSize={14}

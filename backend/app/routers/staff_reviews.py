@@ -7,6 +7,7 @@ from psycopg import Connection
 from pydantic import BaseModel, Field
 
 from app.auth import Role, User, current_user, role_db
+from app.i18n import tr
 
 router = APIRouter(prefix="/api/staff-reviews", tags=["staff reviews"])
 nurse_db = role_db(Role.NURSE, Role.HEAD_NURSE)
@@ -55,9 +56,9 @@ def submit_review_request(
     """Only a deliberate button click creates a row; pending submissions dedupe by patient."""
     reason = body.reason.strip()
     if not reason:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Укажите причину проверки")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, tr("Укажите причину проверки", "Give a reason for the review"))
     if conn.execute('SELECT 1 FROM "Patient" WHERE "PatientID" = %s', (body.patient_id,)).fetchone() is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Пациент не найден")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr("Пациент не найден", "Patient not found"))
     conn.execute(
         '''INSERT INTO "StaffReviewRequest" ("PatientID", "Reason", "RequestedBy")
            VALUES (%s, %s, %s) ON CONFLICT ("PatientID") WHERE "Status" = 'PENDING' DO NOTHING''',
@@ -71,7 +72,7 @@ def submit_review_request(
         (body.patient_id,),
     ).fetchone()
     if row is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Не удалось создать заявку")
+        raise HTTPException(status.HTTP_409_CONFLICT, tr("Не удалось создать заявку", "Could not create the request"))
     return _request(row)
 
 
@@ -91,5 +92,5 @@ def mark_reviewed(request_id: int, user: User = Depends(current_user), conn: Con
         'SELECT * FROM fn_MarkAssignedStaffReviewRequestReviewed(%s)', (request_id,),
     ).fetchone()
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Заявка не найдена или уже проверена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr("Заявка не найдена или уже проверена", "Request not found or already reviewed"))
     return _request(row)

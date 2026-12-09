@@ -19,13 +19,14 @@ from app.db_errors import database_rules
 from app.priority_rules import classify_vitals, assess_news2_vitals
 from app.pews import assess_pews
 from app.maternal_mews import assess_maternal_mews
+from app.i18n import tr
 
 ALERT_SERVICE_ROLE = "medbase_alert_service"
 
 
 def simulator_enabled() -> None:
     if not settings.simulator_enabled:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Симулятор выключен")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr("Симулятор выключен", "The simulator is turned off"))
 
 
 router = APIRouter(
@@ -231,7 +232,7 @@ def raise_device_alert(body: DeviceAlert, response: Response, conn: Connection =
 def raise_alert(body: DeviceAlert, conn: Connection) -> RaisedAlert:
     """Create the alert with the ward's nurse, or count a repeat of the open one."""
     if conn.execute('SELECT 1 FROM "Ward" WHERE "WardID" = %s', (body.ward_id,)).fetchone() is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Палата {body.ward_id} не найдена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Палата {body.ward_id} не найдена", f"Ward {body.ward_id} not found"))
     if body.patient_id is not None:
         in_ward = conn.execute(
             """SELECT 1 FROM "Admission"
@@ -239,7 +240,7 @@ def raise_alert(body: DeviceAlert, conn: Connection) -> RaisedAlert:
             (body.patient_id, body.ward_id),
         ).fetchone()
         if in_ward is None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Этот пациент не лежит в выбранной палате")
+            raise HTTPException(status.HTTP_409_CONFLICT, tr("Этот пациент не лежит в выбранной палате", "This patient is not in the selected ward"))
 
     nurse = nurse_on_duty(conn, body.ward_id)
     description = (body.description or "").strip() or DEFAULT_DESCRIPTIONS[(body.source, body.priority)]

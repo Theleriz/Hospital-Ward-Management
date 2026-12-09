@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.db import role_connection
+from app.i18n import tr
 
 
 class Role(StrEnum):
@@ -81,7 +82,7 @@ def current_user(request: Request) -> User:
     """Signed-in user from the session cookie, or 401."""
     data = request.session.get(SESSION_KEY)
     if data is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Требуется вход")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, tr("Требуется вход", "Sign-in required"))
     return User.model_validate(data)
 
 
@@ -90,7 +91,7 @@ def require_roles(*roles: Role) -> Callable[..., User]:
 
     def dependency(user: User = Depends(current_user)) -> User:
         if user.role not in roles:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, "Недостаточно прав")
+            raise HTTPException(status.HTTP_403_FORBIDDEN, tr("Недостаточно прав", "Not enough permissions"))
         return user
 
     return dependency

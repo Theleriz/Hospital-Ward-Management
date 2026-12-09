@@ -14,6 +14,7 @@ from psycopg import Connection
 from pydantic import BaseModel
 
 from app.auth import Role, role_db
+from app.i18n import tr
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -212,7 +213,7 @@ def alert_events(
 ) -> list[AlertEvent]:
     """Journal of one alert (BR-08): created, assigned, escalated, acknowledged."""
     if conn.execute('SELECT 1 FROM "vw_AlertResponse" WHERE "AlertID" = %s', (alert_id,)).fetchone() is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Оповещение {alert_id} не найдено")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Оповещение {alert_id} не найдено", f"Alert {alert_id} not found"))
     rows = conn.execute(
         """SELECT e."EventID", e."EventType", e."NurseID", n."FullName", e."OccurredAt"
            FROM "AlertEvent" e

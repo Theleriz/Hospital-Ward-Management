@@ -15,6 +15,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.config import settings
 from app.db import create_pool
 from app.escalation import EscalationWorker
+from app.i18n import LanguageMiddleware
 from app.routers import admissions, alerts, assignments, auth, badges, board, reports, simulator, staff_reviews, wards
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,8 @@ app.add_middleware(
     same_site="lax",
     https_only=settings.session_https_only,
 )
+# Language of API messages: X-MedBase-Lang from the frontend, Russian by default
+app.add_middleware(LanguageMiddleware)
 
 app.include_router(auth.router)
 app.include_router(wards.router)

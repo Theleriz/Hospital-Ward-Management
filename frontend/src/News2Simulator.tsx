@@ -6,6 +6,7 @@ import {
   type News2Assessment, type News2Consciousness, type News2VitalSigns, type SimulatorWard,
 } from "./api";
 import { CheckField, ChoiceField, Field, FormCard, Hint, ResultPanel, ScoreTable, SideCard, SimLayout, Wide } from "./fields";
+import { t, tData, type MsgKey } from "./i18n";
 import { Notice } from "./ui";
 
 type NumericField = "spo2" | "heart_rate" | "systolic" | "diastolic" | "respiratory_rate" | "temperature";
@@ -14,7 +15,8 @@ type Readings = Record<NumericField, string>;
 const EMPTY: Readings = {
   spo2: "", heart_rate: "", systolic: "", diastolic: "", respiratory_rate: "", temperature: "",
 };
-const FIELDS: { key: NumericField; label: string; min: number; max: number; step: number }[] = [
+// Labels are translation keys: shown with t()
+const FIELDS: { key: NumericField; label: MsgKey; min: number; max: number; step: number }[] = [
   { key: "spo2", label: "SpO₂ (%)", min: 0, max: 100, step: 1 },
   { key: "heart_rate", label: "Пульс (уд/мин)", min: 1, max: 300, step: 1 },
   { key: "systolic", label: "Систолическое давление (мм рт. ст.)", min: 1, max: 300, step: 1 },
@@ -22,17 +24,17 @@ const FIELDS: { key: NumericField; label: string; min: number; max: number; step
   { key: "respiratory_rate", label: "Частота дыхания (в минуту)", min: 1, max: 100, step: 1 },
   { key: "temperature", label: "Температура (°C)", min: 25, max: 45, step: 0.1 },
 ];
-const COMPONENT_LABELS: Record<string, string> = {
+const COMPONENT_LABELS: Record<string, MsgKey> = {
   spo2: "SpO₂", heart_rate: "Пульс", systolic: "Систолическое давление",
   respiratory_rate: "Дыхание", temperature: "Температура", consciousness: "Сознание",
   supplemental_oxygen: "Дополнительный кислород",
 };
 const PRIORITY_COLORS = { CRITICAL: "danger", HIGH: "warning", LOW: "default" } as const;
-const RISK_LABELS = { LOW: "низкий", LOW_MEDIUM: "низкий–средний: отдельный показатель 3",
+const RISK_LABELS: Record<NonNullable<News2Assessment["news2_risk"]>, MsgKey> = { LOW: "низкий", LOW_MEDIUM: "низкий–средний: отдельный показатель 3",
   MEDIUM: "средний", HIGH: "высокий" };
 
 function errorText(error: unknown): string {
-  return error instanceof ApiError || error instanceof Error ? error.message : "Сервер недоступен";
+  return error instanceof ApiError || error instanceof Error ? error.message : t("Сервер недоступен");
 }
 
 export default function News2Simulator({ wards, onBusyChange }: {
@@ -104,19 +106,19 @@ export default function News2Simulator({ wards, onBusyChange }: {
       respiratory_rate: "16", temperature: "36.6" });
     setAge("30"); setPregnancy("no"); setConsciousness("ALERT"); setOxygen("yes");
     setScale(1); setScaleConfirmed(false); setAcute(false); setConfirmed(false);
-    setNotice("Заполнены синтетические данные. Подтвердите достоверность учебных измерений и выполните расчёт.");
+    setNotice(t("Заполнены синтетические данные. Подтвердите достоверность учебных измерений и выполните расчёт."));
   }
 
   function payload(): News2VitalSigns {
     const numbers = {} as Record<NumericField, number>;
     for (const field of FIELDS) {
       const raw = readings[field.key].trim();
-      if (!raw || !Number.isFinite(Number(raw))) throw new Error(`Заполните поле: ${field.label}`);
+      if (!raw || !Number.isFinite(Number(raw))) throw new Error(t("Заполните поле: {field}", { field: t(field.label) }));
       numbers[field.key] = Number(raw);
     }
     const ageNumber = age.trim() ? Number(age) : null;
     if (ageNumber !== null && (!Number.isInteger(ageNumber) || ageNumber < 0 || ageNumber > 130)) {
-      throw new Error("Возраст должен быть целым числом от 0 до 130");
+      throw new Error(t("Возраст должен быть целым числом от 0 до 130"));
     }
     return { ...numbers, mode: "NEWS2", age_years: ageNumber,
       pregnant: pregnancy === "yes" ? true : pregnancy === "no" ? false : null,
@@ -162,9 +164,11 @@ export default function News2Simulator({ wards, onBusyChange }: {
       setAssessment(null);
       assessedRevision.current = -1;
       setNotice(raised.repeat_count > 1
-        ? `Тот же сигнал ещё раз: ${raised.alert_id} повторилось ×${raised.repeat_count}, новое оповещение не создано`
-        : `${raised.alert_id} создано; приоритет ${raised.assessment.priority}; назначено: `
-          + `${raised.assigned_nurse_id ?? "никому — нет медсестры палаты на смене"}`);
+        ? t("Тот же сигнал ещё раз: {id} повторилось ×{n}, новое оповещение не создано", {
+            id: raised.alert_id, n: raised.repeat_count })
+        : t("{id} создано; приоритет {priority}; назначено: {nurse}", {
+            id: raised.alert_id, priority: raised.assessment.priority ?? "—",
+            nurse: raised.assigned_nurse_id ?? t("никому — нет медсестры палаты на смене") }));
     } catch (err) {
       if (revision.current === currentRevision) setError(errorText(err));
     } finally {
@@ -178,82 +182,82 @@ export default function News2Simulator({ wards, onBusyChange }: {
 
   return (
     <SimLayout>
-      <FormCard title="NEWS2 — учебная оценка показателей" onSubmit={assess}>
+      <FormCard title={t("NEWS2 — учебная оценка показателей")} onSubmit={assess}>
         {error && <Wide><Notice kind="error">{error}</Notice></Wide>}
         {notice && <Wide><Notice kind="ok">{notice}</Notice></Wide>}
-        {!wards.length && <Wide><Hint>Список палат не загружен. Проверьте соединение с сервером.</Hint></Wide>}
+        {!wards.length && <Wide><Hint>{t("Список палат не загружен. Проверьте соединение с сервером.")}</Hint></Wide>}
         <ChoiceField
-          label="Палата"
+          label={t("Палата")}
           value={wardId}
           onChange={chooseWard}
-          options={wards.map((w) => [String(w.ward_id), w.ward_name] as const)}
+          options={wards.map((w) => [String(w.ward_id), tData(w.ward_name)] as const)}
           isRequired
           isDisabled={locked}
-          hint={`Получит: ${ward?.nurse_on_duty ?? "нет медсестры палаты на смене"}`}
+          hint={t("Получит: {nurse}", { nurse: ward?.nurse_on_duty ?? t("нет медсестры палаты на смене") })}
         />
         <ChoiceField
-          label="Пациент"
+          label={t("Пациент")}
           value={patientId}
           onChange={(value) => { resetEpisode(); setPatientId(value); }}
           options={ward?.patients.map((p) => [String(p.patient_id), p.full_name] as const) ?? []}
-          placeholder="Выберите госпитализированного пациента"
+          placeholder={t("Выберите госпитализированного пациента")}
           isRequired
           isDisabled={locked}
         />
         <Wide>
-          <Button variant="secondary" isDisabled={locked} onPress={fillExample}>Заполнить учебный пример</Button>
+          <Button variant="secondary" isDisabled={locked} onPress={fillExample}>{t("Заполнить учебный пример")}</Button>
         </Wide>
         {FIELDS.map((field) => (
-          <Field key={field.key} label={field.label} type="number" value={readings[field.key]}
+          <Field key={field.key} label={t(field.label)} type="number" value={readings[field.key]}
             min={field.min} max={field.max} step={field.step} isRequired isDisabled={locked}
             onChange={(text) => {
               invalidate(); setConfirmed(false);
               setReadings((old) => ({ ...old, [field.key]: text }));
             }} />
         ))}
-        <Field label="Возраст (лет)" type="number" value={age} min={0} max={130} step={1} isDisabled={locked}
+        <Field label={t("Возраст (лет)")} type="number" value={age} min={0} max={130} step={1} isDisabled={locked}
           onChange={(text) => { invalidate(); setAge(text); }} />
-        <ChoiceField label="Беременность" value={pregnancy} isDisabled={locked}
+        <ChoiceField label={t("Беременность")} value={pregnancy} isDisabled={locked}
           onChange={(value) => { invalidate(); setPregnancy(value); }}
-          options={[["", "не указано"], ["no", "нет / неприменимо"], ["yes", "да"]]} />
-        <ChoiceField label="Сознание / новая спутанность" value={consciousness} isDisabled={locked}
+          options={[["", t("не указано")], ["no", t("нет / неприменимо")], ["yes", t("да")]]} />
+        <ChoiceField label={t("Сознание / новая спутанность")} value={consciousness} isDisabled={locked}
           onChange={(value) => { invalidate(); setConfirmed(false); setConsciousness(value as News2Consciousness | ""); }}
-          options={[["", "не указано"], ["ALERT", "в ясном сознании"], ["NEW_CONFUSION", "новая или усилившаяся спутанность"],
-            ["VOICE", "реагирует на голос"], ["PAIN", "реагирует на боль"], ["UNRESPONSIVE", "нет реакции"]]} />
-        <ChoiceField label="Дополнительный кислород" value={oxygen} isDisabled={locked}
+          options={[["", t("не указано")], ["ALERT", t("в ясном сознании")], ["NEW_CONFUSION", t("новая или усилившаяся спутанность")],
+            ["VOICE", t("реагирует на голос")], ["PAIN", t("реагирует на боль")], ["UNRESPONSIVE", t("нет реакции")]]} />
+        <ChoiceField label={t("Дополнительный кислород")} value={oxygen} isDisabled={locked}
           onChange={(value) => { invalidate(); setConfirmed(false); setOxygen(value); }}
-          options={[["", "не указано"], ["no", "нет — воздух"], ["yes", "да"]]} />
-        <ChoiceField label="Шкала SpO₂" value={String(scale)} isDisabled={locked}
+          options={[["", t("не указано")], ["no", t("нет — воздух")], ["yes", t("да")]]} />
+        <ChoiceField label={t("Шкала SpO₂")} value={String(scale)} isDisabled={locked}
           onChange={(value) => { invalidate(); setConfirmed(false); setScaleConfirmed(false); setScale(Number(value) as 1 | 2); }}
-          options={[["1", "Scale 1 — стандартная"], ["2", "Scale 2 — по документированному решению"]]} />
+          options={[["1", t("Scale 1 — стандартная")], ["2", t("Scale 2 — по документированному решению")]]} />
         {scale === 2 && (
           <Wide>
             <CheckField checked={scaleConfirmed} isDisabled={locked}
               onChange={(checked) => { invalidate(); setScaleConfirmed(checked); }}>
-              Для учебного пациента подтверждено документированное клиническое решение о Scale 2
+              {t("Для учебного пациента подтверждено документированное клиническое решение о Scale 2")}
             </CheckField>
           </Wide>
         )}
         <Wide className="flex flex-col gap-3">
           <CheckField checked={confirmed} isDisabled={locked}
             onChange={(checked) => { invalidate(); setConfirmed(checked); }}>
-            Достоверность учебных измерений подтверждена
+            {t("Достоверность учебных измерений подтверждена")}
           </CheckField>
           <CheckField checked={acute} isDisabled={locked}
             onChange={(checked) => { invalidate(); setAcute(checked); }}>
-            Сообщены острые симптомы — требуется срочная оценка персоналом
+            {t("Сообщены острые симптомы — требуется срочная оценка персоналом")}
           </CheckField>
         </Wide>
         <Wide>
           <Button type="submit" isDisabled={busy !== null || !wardId || !patientId}>
-            {busy === "assess" ? "Расчёт…" : "Рассчитать приоритет"}
+            {busy === "assess" ? t("Расчёт…") : t("Рассчитать приоритет")}
           </Button>
         </Wide>
         {assessment && (
-          <ResultPanel title={assessment.status === "REVIEW_REQUIRED" ? "Нужна проверка персоналом" : "Результат оценки"}>
+          <ResultPanel title={assessment.status === "REVIEW_REQUIRED" ? t("Нужна проверка персоналом") : t("Результат оценки")}>
             {assessment.priority && (
               <p className="m-0 flex items-center gap-2">
-                Приоритет MedBase:
+                {t("Приоритет MedBase:")}
                 <Chip size="sm" variant="primary" color={PRIORITY_COLORS[assessment.priority]} className="font-bold">
                   {assessment.priority}
                 </Chip>
@@ -262,16 +266,16 @@ export default function News2Simulator({ wards, onBusyChange }: {
             {assessment.news2_score !== null && (
               <p className="m-0">
                 NEWS2: <strong className="text-lg">{assessment.news2_score}</strong>
-                {assessment.news2_risk && ` · риск NEWS2: ${RISK_LABELS[assessment.news2_risk]}`}
+                {assessment.news2_risk && ` · ${t("риск NEWS2: {risk}", { risk: t(RISK_LABELS[assessment.news2_risk]) })}`}
               </p>
             )}
             {assessment.classification_basis === "ACUTE_SYMPTOMS_OVERRIDE" && (
-              <p className="m-0">NEWS2 не вычислен: действует отдельное правило острых симптомов.</p>
+              <p className="m-0">{t("NEWS2 не вычислен: действует отдельное правило острых симптомов.")}</p>
             )}
             <p className="m-0">{assessment.reason}</p>
             {assessment.status === "REVIEW_REQUIRED" && (
               <div className="flex flex-col items-start gap-2">
-                <p className="m-0">Это учебная оценка, не диагноз. Заявка не вызывает экстренное оповещение.</p>
+                <p className="m-0">{t("Это учебная оценка, не диагноз. Заявка не вызывает экстренное оповещение.")}</p>
                 <Button variant="secondary" isDisabled={!patientId || busy !== null || reviewSent} onPress={async () => {
                   if (!patientId || !assessment.reason) return;
                   setBusy("create"); setError(null);
@@ -281,33 +285,33 @@ export default function News2Simulator({ wards, onBusyChange }: {
                   } catch (err) { setError(errorText(err)); }
                   finally { setBusy(null); }
                 }}>
-                  {reviewSent ? "Отправлено на проверку" : "Отправить на проверку"}
+                  {reviewSent ? t("Отправлено на проверку") : t("Отправить на проверку")}
                 </Button>
-                {!patientId && <Hint>Выберите пациента, чтобы отправить заявку.</Hint>}
+                {!patientId && <Hint>{t("Выберите пациента, чтобы отправить заявку.")}</Hint>}
               </div>
             )}
             {Object.keys(assessment.component_scores).length > 0 && (
               <ScoreTable rows={Object.entries(assessment.component_scores).map(([name, points]) =>
-                [COMPONENT_LABELS[name] ?? name, points] as [string, number])} />
+                [name in COMPONENT_LABELS ? t(COMPONENT_LABELS[name]!) : name, points] as [string, number])} />
             )}
           </ResultPanel>
         )}
         <Wide>
           <Button isDisabled={!canCreate} onPress={() => void createAlert()}>
-            {busy === "create" ? "Создание…" : "Создать оповещение по NEWS2"}
+            {busy === "create" ? t("Создание…") : t("Создать оповещение по NEWS2")}
           </Button>
         </Wide>
       </FormCard>
-      <SideCard title="Учебный режим NEWS2">
-        <p className="m-0">Вводите синтетические наблюдения. Приоритет рассчитывает сервер; вручную выбрать его в этом режиме нельзя.</p>
+      <SideCard title={t("Учебный режим NEWS2")}>
+        <p className="m-0">{t("Вводите синтетические наблюдения. Приоритет рассчитывает сервер; вручную выбрать его в этом режиме нельзя.")}</p>
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
-          <li className="flex items-start gap-3"><Chip size="sm" variant="soft" color="danger" className="shrink-0">CRITICAL</Chip><span>сумма NEWS2 от 7</span></li>
-          <li className="flex items-start gap-3"><Chip size="sm" variant="soft" color="warning" className="shrink-0">HIGH</Chip><span>сумма 5–6 или отдельный показатель с 3 баллами</span></li>
-          <li className="flex items-start gap-3"><Chip size="sm" variant="soft" className="shrink-0">LOW</Chip><span>сумма 0–4 без отдельного показателя с 3 баллами; это не подтверждение безопасности</span></li>
+          <li className="flex items-start gap-3"><Chip size="sm" variant="soft" color="danger" className="shrink-0">CRITICAL</Chip><span>{t("сумма NEWS2 от 7")}</span></li>
+          <li className="flex items-start gap-3"><Chip size="sm" variant="soft" color="warning" className="shrink-0">HIGH</Chip><span>{t("сумма 5–6 или отдельный показатель с 3 баллами")}</span></li>
+          <li className="flex items-start gap-3"><Chip size="sm" variant="soft" className="shrink-0">LOW</Chip><span>{t("сумма 0–4 без отдельного показателя с 3 баллами; это не подтверждение безопасности")}</span></li>
         </ul>
-        <p className="m-0">Острые симптомы включают отдельный CRITICAL override без расчёта NEWS2. Шкалу 2 система сама не выбирает.</p>
-        <p className="m-0">Сначала выполните оценку, затем создайте оповещение. Любое изменение данных сбрасывает результат. При создании сервер рассчитывает приоритет повторно.</p>
-        <p className="m-0">Сигнал обрабатывается существующим постом медсестры, механизмом эскалации и отчётом. 30 секунд — настройка учебной передачи оповещения, а не клиническая рекомендация NEWS2.</p>
+        <p className="m-0">{t("Острые симптомы включают отдельный CRITICAL override без расчёта NEWS2. Шкалу 2 система сама не выбирает.")}</p>
+        <p className="m-0">{t("Сначала выполните оценку, затем создайте оповещение. Любое изменение данных сбрасывает результат. При создании сервер рассчитывает приоритет повторно.")}</p>
+        <p className="m-0">{t("Сигнал обрабатывается существующим постом медсестры, механизмом эскалации и отчётом. 30 секунд — настройка учебной передачи оповещения, а не клиническая рекомендация NEWS2.")}</p>
       </SideCard>
     </SimLayout>
   );

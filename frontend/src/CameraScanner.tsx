@@ -1,6 +1,8 @@
 import type { DecodeHintType as HintType } from "@zxing/library";
 import { useEffect, useRef, useState } from "react";
 
+import { t, type MsgKey } from "./i18n";
+
 // Reads the Code 128 barcode on a badge with the webcam or the tablet camera.
 // ZXing, not the browser's BarcodeDetector: that one does not exist in Chrome on Windows.
 // The browser gives the camera only to HTTPS pages (or localhost).
@@ -13,7 +15,7 @@ export default function CameraScanner({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<MsgKey | null>(null);
   // The latest callback, without restarting the camera on every render
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
@@ -76,11 +78,11 @@ export default function CameraScanner({
 
   return (
     <dialog ref={dialogRef} className="scanner" aria-labelledby="scanner-title" onClose={onClose}>
-      <h1 id="scanner-title">Сканирование бейджа</h1>
-      <p className="hint">Поднесите штрих-код бейджа к камере.</p>
+      <h1 id="scanner-title">{t("Сканирование бейджа")}</h1>
+      <p className="hint">{t("Поднесите штрих-код бейджа к камере.")}</p>
       {error ? (
         <p className="notice notice-error" role="alert">
-          {error}
+          {t(error)}
         </p>
       ) : (
         <div className="scanner-view">
@@ -90,7 +92,7 @@ export default function CameraScanner({
       )}
       <form method="dialog">
         <button type="submit" className="secondary button-block" autoFocus>
-          Отмена
+          {t("Отмена")}
         </button>
       </form>
     </dialog>

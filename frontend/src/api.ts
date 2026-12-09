@@ -1,5 +1,7 @@
 // Thin wrapper over the backend API (same origin: /api is proxied by Vite or nginx)
 
+import { getLang, t, type MsgKey } from "./i18n";
+
 export type Health = {
   status: "ok" | "error";
   database: "ok" | "unavailable";
@@ -13,7 +15,8 @@ export type User = {
   role: Role;
 };
 
-export const ROLE_LABELS: Record<Role, string> = {
+/** Role names as translation keys: show them with t(ROLE_LABELS[role]). */
+export const ROLE_LABELS: Record<Role, MsgKey> = {
   Admissions: "Приёмное отделение",
   PublicStaff: "Персонал",
   Nurse: "Медсестра",
@@ -33,7 +36,8 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
+    // The backend answers errors in the interface language
+    headers: { "Content-Type": "application/json", "X-MedBase-Lang": getLang(), ...init?.headers },
   });
   if (!response.ok) {
     if (response.status === 401) {
@@ -48,7 +52,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const UNAUTHORIZED_EVENT = "medbase:unauthorized";
 
-const FIELD_LABELS: Record<string, string> = {
+const FIELD_LABELS: Record<string, MsgKey> = {
   full_name: "ФИО",
   dob: "дата рождения",
   phone: "телефон",
@@ -77,10 +81,12 @@ const FIELD_LABELS: Record<string, string> = {
 function errorMessage(status: number, detail: unknown): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
-    const fields = detail.map((d) => String(d?.loc?.at(-1) ?? "")).map((f) => FIELD_LABELS[f] ?? f);
-    return `Проверьте поля: ${[...new Set(fields)].join(", ")}`;
+    const fields = detail
+      .map((d) => String(d?.loc?.at(-1) ?? ""))
+      .map((f) => (f in FIELD_LABELS ? t(FIELD_LABELS[f]!) : f));
+    return t("Проверьте поля: {fields}", { fields: [...new Set(fields)].join(", ") });
   }
-  return `Ошибка ${status}`;
+  return t("Ошибка {status}", { status });
 }
 
 export async function getHealth(): Promise<Health> {
