@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://BACKEND_HOST/api/:path*"
+      "destination": "https://often-somehow-surrounded-cohen.trycloudflare.com/api/:path*"
     },
     {
       "source": "/((?!api/|assets/).*)",
