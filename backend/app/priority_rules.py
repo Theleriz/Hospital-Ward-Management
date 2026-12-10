@@ -5,6 +5,7 @@ Educational simulation only. Not for clinical use.
 """
 
 import math
+from app.i18n import tr
 
 
 # Existing MedBase demo events
@@ -168,23 +169,25 @@ def assess_news2_vitals(spo2, heart_rate, systolic, diastolic,
     if acute_symptoms:
         result.update(status="CLASSIFIED", priority="CRITICAL",
                       classification_basis="ACUTE_SYMPTOMS_OVERRIDE",
-                      reason="Сообщены острые симптомы: требуется немедленная оценка персоналом. "
-                             "CRITICAL — отдельное учебное правило MedBase; NEWS2 не вычислен.")
+                      reason=tr("Сообщены острые симптомы: требуется немедленная оценка персоналом. "
+                                "CRITICAL — отдельное учебное правило MedBase; NEWS2 не вычислен.",
+                                "Acute symptoms reported: immediate staff assessment needed. "
+                                "CRITICAL is a separate MedBase training rule; NEWS2 not calculated."))
         return result
     if not measurement_confirmed:
-        result["reason"] = "Достоверность измерений не подтверждена. Нужна проверка персоналом."
+        result["reason"] = tr("Достоверность измерений не подтверждена. Нужна проверка персоналом.", "Measurements not confirmed as reliable. Staff review needed.")
         return result
     if age_years is None or pregnant is None:
-        result["reason"] = "Укажите возраст и сведения о беременности, чтобы подтвердить область применения."
+        result["reason"] = tr("Укажите возраст и сведения о беременности, чтобы подтвердить область применения.", "Give the age and pregnancy status to confirm the scope.")
         return result
     if age_years < 18 or pregnant:
-        result["reason"] = "Учебный расчёт поддерживает только пациентов 18+ вне беременности. Нужна оценка персоналом."
+        result["reason"] = tr("Учебный расчёт поддерживает только пациентов 18+ вне беременности. Нужна оценка персоналом.", "The training calculation covers only non-pregnant patients aged 18+. Staff assessment needed.")
         return result
     if consciousness is None or supplemental_oxygen is None:
-        result["reason"] = "Для полного NEWS2 укажите сознание и сведения о дополнительном кислороде."
+        result["reason"] = tr("Для полного NEWS2 укажите сознание и сведения о дополнительном кислороде.", "For a full NEWS2, give consciousness and supplemental oxygen.")
         return result
     if spo2_scale == 2 and not scale2_confirmed:
-        result["reason"] = "Шкала SpO2 2 требует подтверждения документированного клинического решения."
+        result["reason"] = tr("Шкала SpO2 2 требует подтверждения документированного клинического решения.", "SpO2 Scale 2 needs a confirmed documented clinical decision.")
         return result
 
     score = calculate_news2(spo2=spo2, heart_rate=heart_rate, systolic=systolic,
@@ -193,6 +196,8 @@ def assess_news2_vitals(spo2, heart_rate, systolic, diastolic,
                             spo2_scale=spo2_scale, scale2_confirmed=scale2_confirmed)
     result.update(score)
     result.update(status="CLASSIFIED", classification_basis="NEWS2",
-                  reason=f"NEWS2 = {score['news2_score']}; приоритет MedBase = {score['priority']}. "
-                         "Низкий балл не исключает опасного состояния.")
+                  reason=tr(f"NEWS2 = {score['news2_score']}; приоритет MedBase = {score['priority']}. "
+                            "Низкий балл не исключает опасного состояния.",
+                            f"NEWS2 = {score['news2_score']}; MedBase priority = {score['priority']}. "
+                            "A low score does not rule out a dangerous condition."))
     return result

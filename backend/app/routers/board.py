@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.db import role_connection
+from app.i18n import tr
 
 router = APIRouter(prefix="/api/board", tags=["board"])
 
@@ -111,7 +112,7 @@ def board_access(request: Request) -> None:
     """Internal network or a known screen; otherwise 403 without any data."""
     if in_networks(client_address(request), settings.board_allowed_networks) or known_screen(request):
         return
-    raise HTTPException(status.HTTP_403_FORBIDDEN, "Этот экран не допущен к табло")
+    raise HTTPException(status.HTTP_403_FORBIDDEN, tr("Этот экран не допущен к табло", "This screen is not allowed to show the board"))
 
 
 @router.get("/summary", dependencies=[Depends(board_access)])

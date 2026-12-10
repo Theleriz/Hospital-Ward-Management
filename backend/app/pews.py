@@ -7,6 +7,7 @@ This is not a diagnostic tool and does not raise or route alerts.
 
 from datetime import date
 import math
+from app.i18n import tr
 
 VERSION = "NHS-ENGLAND-INPATIENT-NPEWS-2026-11"
 SOURCE = "https://www.england.nhs.uk/publication/national-pews-observation-and-escalation-charts/"
@@ -14,21 +15,29 @@ SOURCE = "https://www.england.nhs.uk/publication/national-pews-observation-and-e
 AGE_CHARTS = {
     "0_11_MONTHS": {
         "label": "NHS England PEWS: 0–11 месяцев",
+        "label_en": "NHS England PEWS: 0–11 months",
         "url": "https://www.england.nhs.uk/wp-content/uploads/2026/11/inpatient-npews-chart-0-11-months.pdf",
     },
     "1_4_YEARS": {
         "label": "NHS England PEWS: 1–4 года",
+        "label_en": "NHS England PEWS: 1–4 years",
         "url": "https://www.england.nhs.uk/wp-content/uploads/2026/11/inpatient-npews-chart-1-4-years.pdf",
     },
     "5_12_YEARS": {
         "label": "NHS England PEWS: 5–12 лет",
+        "label_en": "NHS England PEWS: 5–12 years",
         "url": "https://www.england.nhs.uk/wp-content/uploads/2026/11/inpatient-npews-chart-5-12-years.pdf",
     },
     "13_PLUS": {
         "label": "NHS England PEWS: 13 лет и старше",
+        "label_en": "NHS England PEWS: 13 years and over",
         "url": "https://www.england.nhs.uk/wp-content/uploads/2026/11/inpatient-npews-chart-over-13-years.pdf",
     },
 }
+
+def _chart_label(info: dict) -> str:
+    return tr(info["label"], info["label_en"])
+
 
 # Each tuple is (inclusive upper bound, points). Boundaries follow the printed
 # band edges in the relevant chart; bands may alternate between scores.
@@ -84,25 +93,25 @@ def _signals(measurements: dict) -> list[str]:
     """Collect independent triggers even when another field blocks scoring."""
     signals = []
     if measurements.get("clinical_intuition") is True:
-        signals.append("Клиническая интуиция: персоналу кажется, что ребёнку хуже.")
+        signals.append(tr("Клиническая интуиция: персоналу кажется, что ребёнку хуже.", "Clinical intuition: staff feel the child is getting worse."))
     if measurements.get("carer_response") == "W":
-        signals.append("Ребёнок/родитель сообщает, что состояние стало хуже.")
+        signals.append(tr("Ребёнок/родитель сообщает, что состояние стало хуже.", "The child/parent reports the condition is worse."))
     if measurements.get("sepsis_suspected") is True:
-        signals.append("Отдельный сигнал: подозрение на сепсис.")
+        signals.append(tr("Отдельный сигнал: подозрение на сепсис.", "Separate signal: suspected sepsis."))
     if measurements.get("septic_shock_suspected") is True:
-        signals.append("Отдельный сигнал: подозрение на септический шок.")
+        signals.append(tr("Отдельный сигнал: подозрение на септический шок.", "Separate signal: suspected septic shock."))
     avpu = measurements.get("avpu")
     if avpu == "V":
-        signals.append("Отдельный сигнал PEWS: изменённая реакция по AVPU до V.")
+        signals.append(tr("Отдельный сигнал PEWS: изменённая реакция по AVPU до V.", "Separate PEWS signal: AVPU response changed to V."))
     elif avpu in ("P", "U"):
-        signals.append("Отдельный сигнал PEWS: AVPU P/U требует внимания независимо от суммы.")
+        signals.append(tr("Отдельный сигнал PEWS: AVPU P/U требует внимания независимо от суммы.", "Separate PEWS signal: AVPU P/U needs attention whatever the total."))
     temperature = measurements.get("temperature")
     if (type(temperature) in (int, float) and math.isfinite(temperature)
             and (temperature >= 38 or temperature < 36)):
-        signals.append("Температурный сигнал из раздела THINK! Could this be sepsis?")
+        signals.append(tr("Температурный сигнал из раздела THINK! Could this be sepsis?", "Temperature signal from the THINK! Could this be sepsis? section"))
     factors = measurements.get("risk_factors")
     if isinstance(factors, list) and factors and all(isinstance(item, str) for item in factors):
-        signals.append("Отмечены дополнительные факторы риска: " + ", ".join(factors))
+        signals.append(tr("Отмечены дополнительные факторы риска: ", "Additional risk factors marked: ") + ", ".join(factors))
     return signals
 
 
@@ -111,7 +120,7 @@ def _review(reason: str, *, chart: str | None = None, signals: list[str] | None 
     return {
         "status": "REVIEW_REQUIRED", "score": None, "component_scores": {},
         "signals": signals or [], "reason": reason, "chart_key": chart,
-        "chart_name": info["label"] if info else None,
+        "chart_name": _chart_label(info) if info else None,
         "source_url": info["url"] if info else SOURCE, "policy_version": VERSION,
     }
 
@@ -121,17 +130,17 @@ def assess_pews(*, dob: date | None, today: date, ward_type: str | None,
     """Choose an age chart and calculate only with complete, confirmed input."""
     signals = _signals(measurements)
     if dob is None or dob > today:
-        return _review("Не удалось подтвердить возраст пациента.", signals=signals)
+        return _review(tr("Не удалось подтвердить возраст пациента.", "Could not confirm the patient's age."), signals=signals)
     chart = chart_for_age(dob, today)
     if chart is None:
-        return _review("Возраст или дата рождения не подходят для детского PEWS.", signals=signals)
+        return _review(tr("Возраст или дата рождения не подходят для детского PEWS.", "The age or date of birth does not fit the paediatric PEWS."), signals=signals)
     if not active_admission:
-        return _review("Не найдена активная госпитализация пациента.", chart=chart, signals=signals)
+        return _review(tr("Не найдена активная госпитализация пациента.", "No active admission found for the patient."), chart=chart, signals=signals)
     if ward_type != "Paediatrics":
         if ward_type in ("Neonatal", "Maternity", "Obstetrics"):
-            reason = "Неонатальный или акушерский контекст не поддерживается этим этапом."
+            reason = tr("Неонатальный или акушерский контекст не поддерживается этим этапом.", "A neonatal or maternity context is not supported at this stage.")
         else:
-            reason = "PEWS доступен только при активной госпитализации в палату типа Paediatrics."
+            reason = tr("PEWS доступен только при активной госпитализации в палату типа Paediatrics.", "PEWS is available only with an active admission to a Paediatrics ward.")
         return _review(reason, chart=chart, signals=signals)
 
     required = ("respiratory_rate", "respiratory_distress", "spo2", "oxygen_device",
@@ -141,42 +150,42 @@ def assess_pews(*, dob: date | None, today: date, ward_type: str | None,
                 "risk_factors_confirmed", "measurement_confirmed")
     missing = [name for name in required if measurements.get(name) is None]
     if missing:
-        return _review("Не заполнены необходимые измерения или признаки: " + ", ".join(missing), chart=chart, signals=signals)
+        return _review(tr("Не заполнены необходимые измерения или признаки: ", "Required measurements or signs are missing: ") + ", ".join(missing), chart=chart, signals=signals)
     if measurements["measurement_confirmed"] is not True:
-        return _review("Достоверность измерений не подтверждена.", chart=chart, signals=signals)
+        return _review(tr("Достоверность измерений не подтверждена.", "Measurements not confirmed as reliable."), chart=chart, signals=signals)
     if measurements["risk_factors_confirmed"] is not True:
-        return _review("Проверка дополнительных факторов риска не подтверждена.", chart=chart, signals=signals)
+        return _review(tr("Проверка дополнительных факторов риска не подтверждена.", "The additional risk factor check is not confirmed."), chart=chart, signals=signals)
 
     systolic = measurements.get("systolic")
     systolic_code = measurements.get("systolic_code")
     if systolic is None and systolic_code is None:
-        return _review("Нужно указать систолическое давление или код попытки измерения.", chart=chart, signals=signals)
+        return _review(tr("Нужно указать систолическое давление или код попытки измерения.", "Give the systolic pressure or a measurement attempt code."), chart=chart, signals=signals)
     if systolic is not None and systolic_code is not None:
-        return _review("Укажите либо давление, либо один код попытки измерения.", chart=chart, signals=signals)
+        return _review(tr("Укажите либо давление, либо один код попытки измерения.", "Give either the pressure or one measurement attempt code."), chart=chart, signals=signals)
     if systolic_code not in (None, "NCO", "U0", "U4"):
-        return _review("Неизвестный код отсутствующего измерения давления.", chart=chart, signals=signals)
+        return _review(tr("Неизвестный код отсутствующего измерения давления.", "Unknown code for a missing pressure measurement."), chart=chart, signals=signals)
 
     for field, low, high in (("respiratory_rate", 1, 200), ("spo2", 0, 100),
                              ("heart_rate", 1, 300),
                              ("crt_seconds", 0, 30)):
         value = measurements[field]
         if type(value) is not int or not low <= value <= high:
-            return _review(f"Проверьте значение {field}.", chart=chart, signals=signals)
+            return _review(tr(f"Проверьте значение {field}.", f"Check the {field} value."), chart=chart, signals=signals)
     if systolic is not None and (type(systolic) is not int or not 1 <= systolic <= 300):
-        return _review("Проверьте значение systolic.", chart=chart, signals=signals)
+        return _review(tr("Проверьте значение systolic.", "Check the systolic value."), chart=chart, signals=signals)
     temperature = measurements["temperature"]
     if type(temperature) not in (int, float) or not math.isfinite(temperature) or not 25 <= temperature <= 45:
-        return _review("Проверьте значение температуры.", chart=chart, signals=signals)
+        return _review(tr("Проверьте значение температуры.", "Check the temperature value."), chart=chart, signals=signals)
 
     device = measurements["oxygen_device"]
     if device not in ("AIR", "OXYGEN", "HIGH_FLOW", "BIPAP", "CPAP"):
-        return _review("Неизвестный тип кислородной поддержки.", chart=chart, signals=signals)
+        return _review(tr("Неизвестный тип кислородной поддержки.", "Unknown oxygen support type."), chart=chart, signals=signals)
     oxygen_pct = measurements.get("oxygen_delivery_pct")
     oxygen_lpm = measurements.get("oxygen_delivery_lpm")
     oxygen_unit = measurements.get("oxygen_delivery_unit")
     if device == "AIR":
         if oxygen_pct is not None or oxygen_lpm is not None or oxygen_unit is not None:
-            return _review("Для воздуха без кислородной поддержки удалите дозу кислорода.", chart=chart, signals=signals)
+            return _review(tr("Для воздуха без кислородной поддержки удалите дозу кислорода.", "Remove the oxygen dose for air without oxygen support."), chart=chart, signals=signals)
         oxygen_points = 0
     elif device in ("HIGH_FLOW", "BIPAP", "CPAP"):
         # The same fixed 4-point instruction is printed on all four charts.
@@ -184,7 +193,7 @@ def assess_pews(*, dob: date | None, today: date, ward_type: str | None,
     elif oxygen_unit == "PERCENT":
         if (type(oxygen_pct) is not int or not 0 < oxygen_pct <= 100
                 or oxygen_lpm is not None):
-            return _review("Укажите одну допустимую дозу кислорода в процентах.", chart=chart, signals=signals)
+            return _review(tr("Укажите одну допустимую дозу кислорода в процентах.", "Give one allowed oxygen dose in percent."), chart=chart, signals=signals)
         if oxygen_pct >= 60:
             oxygen_points = 4
         elif oxygen_pct >= 40:
@@ -194,7 +203,7 @@ def assess_pews(*, dob: date | None, today: date, ward_type: str | None,
     elif oxygen_unit == "L_MIN":
         if (type(oxygen_lpm) not in (int, float) or not math.isfinite(oxygen_lpm)
                 or oxygen_lpm <= 0 or oxygen_pct is not None):
-            return _review("Укажите одну допустимую дозу кислорода в л/мин.", chart=chart, signals=signals)
+            return _review(tr("Укажите одну допустимую дозу кислорода в л/мин.", "Give one allowed oxygen dose in L/min."), chart=chart, signals=signals)
         # Accept only values explicitly printed in the charts; do not invent
         # interpolated bands for unlisted flows.
         flow = float(oxygen_lpm)
@@ -202,26 +211,26 @@ def assess_pews(*, dob: date | None, today: date, ward_type: str | None,
                       8.0: 4, 10.0: 4, 15.0: 4}
         oxygen_points = 1 if 0 < flow < 0.01 else lpm_scores.get(flow)
         if oxygen_points is None:
-            return _review("Такое значение л/мин не опубликовано в таблице PEWS.", chart=chart, signals=signals)
+            return _review(tr("Такое значение л/мин не опубликовано в таблице PEWS.", "This L/min value is not published in the PEWS chart."), chart=chart, signals=signals)
     else:
-        return _review("Выберите единицу дозы кислорода: процент или л/мин.", chart=chart, signals=signals)
+        return _review(tr("Выберите единицу дозы кислорода: процент или л/мин.", "Choose the oxygen dose unit: percent or L/min."), chart=chart, signals=signals)
 
     distress_points = {"NONE": 0, "MILD": 1, "MODERATE": 2, "SEVERE": 4}.get(
         measurements["respiratory_distress"])
     if distress_points is None:
-        return _review("Неизвестная категория дыхательных усилий.", chart=chart, signals=signals)
+        return _review(tr("Неизвестная категория дыхательных усилий.", "Unknown respiratory distress category."), chart=chart, signals=signals)
     if measurements["temperature_route"] not in ("AXILLA", "TYMPANIC", "SKIN"):
-        return _review("Неизвестный способ измерения температуры.", chart=chart, signals=signals)
+        return _review(tr("Неизвестный способ измерения температуры.", "Unknown temperature route."), chart=chart, signals=signals)
     if measurements["avpu"] not in ("A", "V", "P", "U"):
-        return _review("Неизвестная оценка AVPU.", chart=chart, signals=signals)
+        return _review(tr("Неизвестная оценка AVPU.", "Unknown AVPU assessment."), chart=chart, signals=signals)
     if any(type(measurements[key]) is not bool for key in
            ("sepsis_suspected", "septic_shock_suspected", "clinical_intuition")):
-        return _review("Не подтверждён ответ на клинические вопросы.", chart=chart, signals=signals)
+        return _review(tr("Не подтверждён ответ на клинические вопросы.", "The answer to the clinical questions is not confirmed."), chart=chart, signals=signals)
     if measurements["carer_response"] not in ("W", "S", "B", "A", "U"):
-        return _review("Не подтверждён ответ ребёнка или родителя/опекуна.", chart=chart, signals=signals)
+        return _review(tr("Не подтверждён ответ ребёнка или родителя/опекуна.", "The child's or parent's/carer's answer is not confirmed."), chart=chart, signals=signals)
     factors = measurements.get("risk_factors")
     if not isinstance(factors, list) or any(not isinstance(item, str) for item in factors):
-        return _review("Не удалось проверить факторы риска по таблице.", chart=chart, signals=signals)
+        return _review(tr("Не удалось проверить факторы риска по таблице.", "Could not check the risk factors against the chart."), chart=chart, signals=signals)
 
     components = {
         "respiratory_rate": _points(measurements["respiratory_rate"], _RR[chart]),
@@ -241,9 +250,12 @@ def assess_pews(*, dob: date | None, today: date, ward_type: str | None,
     info = AGE_CHARTS[chart]
     return {
         "status": "CLASSIFIED", "score": score, "component_scores": components,
-        "signals": signals, "reason": "Учебный PEWS для стационарной общей детской палаты. "
+        "signals": signals, "reason": tr("Учебный PEWS для стационарной общей детской палаты. "
         "Сигналы таблицы отображаются независимо от суммы; оценка не является диагнозом "
-        "и не создаёт экстренное оповещение.", "chart_key": chart,
-        "chart_name": info["label"], "source_url": info["url"],
+        "и не создаёт экстренное оповещение.",
+        "Training PEWS for a general paediatric inpatient ward. "
+        "Chart signals are shown whatever the total; the assessment is not a diagnosis "
+        "and does not create an emergency alert."), "chart_key": chart,
+        "chart_name": _chart_label(info), "source_url": info["url"],
         "risk_band": band, "policy_version": VERSION,
     }

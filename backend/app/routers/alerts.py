@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from app.auth import Role, User, require_roles, role_db
 from app.db_errors import database_rules
+from app.i18n import tr
 
 router = APIRouter(prefix="/api", tags=["alerts"])
 
@@ -139,7 +140,7 @@ def get_nurse(conn: Connection, nurse_id: str) -> Nurse:
         'SELECT "NurseID", "FullName", "Role", "Status" FROM "Nurse" WHERE "NurseID" = %s', (nurse_id,)
     ).fetchone()
     if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Медсестра не найдена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr("Медсестра не найдена", "Nurse not found"))
     wards = conn.execute(
         """SELECT w."WardID", w."WardName", x."IsPrimary"
            FROM "NurseAssignment" x JOIN "Ward" w ON w."WardID" = x."WardID"
@@ -181,17 +182,17 @@ def acknowledge(alert_id: str, user: User = Depends(nurse_user), conn: Connectio
     me = user.account_id
     alert = get_alert(conn, alert_id, me)
     if alert is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Оповещение {alert_id} не найдено")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, tr(f"Оповещение {alert_id} не найдено", f"Alert {alert_id} not found"))
     if alert.status == "ACKNOWLEDGED":
         raise HTTPException(
-            status.HTTP_409_CONFLICT, f"Оповещение уже подтвердил(а) {alert.acknowledged_by_name}"
+            status.HTTP_409_CONFLICT, tr(f"Оповещение уже подтвердил(а) {alert.acknowledged_by_name}", f"The alert was already acknowledged by {alert.acknowledged_by_name}")
         )
     if nurse_status(conn, me) == "OffShift":
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "Вы не на смене: смените статус, чтобы подтверждать оповещения"
+            status.HTTP_409_CONFLICT, tr("Вы не на смене: смените статус, чтобы подтверждать оповещения", "You are off shift: change your status to acknowledge alerts")
         )
     if not alert.mine:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Это оповещение не вашей палаты")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, tr("Это оповещение не вашей палаты", "This alert is not from your ward"))
 
     with database_rules():
         conn.execute("CALL sp_AcknowledgeAlert(%s, %s)", (alert_id, me))

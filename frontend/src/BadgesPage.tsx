@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError, getBadges, reissueBadge, ROLE_LABELS, type Badge, type Role } from "./api";
+import { t } from "./i18n";
 import { LogoMark } from "./icons";
 import { ConfirmDialog, Notice as NoticeAlert, ScreenSkeleton } from "./ui";
 
@@ -50,7 +51,11 @@ export default function BadgesPage() {
       const fresh = await reissueBadge(badge.person_id);
       setNotice({
         kind: "ok",
-        text: `${badge.full_name}: новый бейдж ${fresh.badge_id}. Старый ${badge.badge_id} больше не действует — распечатайте новый.`,
+        text: t("{name}: новый бейдж {fresh}. Старый {old} больше не действует — распечатайте новый.", {
+          name: badge.full_name,
+          fresh: fresh.badge_id,
+          old: badge.badge_id,
+        }),
       });
       await reload();
     } catch (error) {
@@ -71,7 +76,10 @@ export default function BadgesPage() {
 
   const needle = query.trim().toLowerCase();
   const shown = badges.filter(
-    (b) => !needle || `${b.full_name} ${b.badge_id} ${roleLabel(b.role)}`.toLowerCase().includes(needle),
+    // The role is found by its name in either language ("медсестра" or "nurse")
+    (b) =>
+      !needle ||
+      `${b.full_name} ${b.badge_id} ${roleLabel(b.role)} ${ROLE_LABELS[b.role as Role] ?? ""}`.toLowerCase().includes(needle),
   );
 
   return (
@@ -85,27 +93,27 @@ export default function BadgesPage() {
       <Card className="no-print">
         <Card.Header className="flex flex-row flex-wrap items-start justify-between gap-3">
           <div>
-            <Card.Title render={(props) => <h2 {...props} />}>Бейджи сотрудников</Card.Title>
+            <Card.Title render={(props) => <h2 {...props} />}>{t("Бейджи сотрудников")}</Card.Title>
             <Card.Description>
-              В штрих-код зашит только номер бейджа, PIN не печатается. Вход: сканировать бейдж, затем ввести PIN.
-              Перевыпуск выдаёт новый номер, старый бейдж сразу перестаёт работать.
+              {t("В штрих-код зашит только номер бейджа, PIN не печатается. Вход: сканировать бейдж, затем ввести PIN.")}{" "}
+              {t("Перевыпуск выдаёт новый номер, старый бейдж сразу перестаёт работать.")}
             </Card.Description>
           </div>
           <Chip variant="soft">{badges.length}</Chip>
         </Card.Header>
         <Card.Content className="flex flex-row flex-wrap items-end gap-3">
           <TextField type="search" value={query} onChange={setQuery} className="w-full max-w-sm">
-            <Label>Поиск</Label>
-            <Input placeholder="Имя, роль или номер" />
+            <Label>{t("Поиск")}</Label>
+            <Input placeholder={t("Имя, роль или номер")} />
           </TextField>
           <Button onPress={() => print(null)} isDisabled={shown.length === 0}>
-            Печать всех ({shown.length})
+            {t("Печать всех ({n})", { n: shown.length })}
           </Button>
         </Card.Content>
       </Card>
 
       {shown.length === 0 ? (
-        <p className="no-print m-0 py-6 text-center text-[var(--muted)]">Никого не найдено</p>
+        <p className="no-print m-0 py-6 text-center text-[var(--muted)]">{t("Никого не найдено")}</p>
       ) : (
         <div className="badges-grid">
           {shown.map((b) => (
@@ -125,10 +133,10 @@ export default function BadgesPage() {
               </div>
               <div className="no-print mt-2 flex gap-2">
                 <Button size="sm" variant="secondary" className="flex-1" onPress={() => print(b.person_id)}>
-                  Печать
+                  {t("Печать")}
                 </Button>
                 <Button size="sm" variant="ghost" className="flex-1 text-[var(--down)]" onPress={() => setConfirming(b)}>
-                  Перевыпустить
+                  {t("Перевыпустить")}
                 </Button>
               </div>
             </article>
@@ -139,17 +147,17 @@ export default function BadgesPage() {
       <ConfirmDialog
         isOpen={confirming !== null}
         onOpenChange={(open) => !open && setConfirming(null)}
-        title="Перевыпустить бейдж?"
-        confirmLabel="Перевыпустить"
-        busyLabel="Перевыпуск…"
+        title={t("Перевыпустить бейдж?")}
+        confirmLabel={t("Перевыпустить")}
+        busyLabel={t("Перевыпуск…")}
         busy={saving}
         onConfirm={() => confirming && void reissue(confirming)}
       >
         {confirming && (
           <>
-            {confirming.full_name} получит новый номер. Бейдж{" "}
-            <strong className="text-[var(--text)]">{confirming.badge_id}</strong> сразу перестанет открывать вход. PIN не
-            меняется.
+            {t("{name} получит новый номер. Бейдж", { name: confirming.full_name })}{" "}
+            <strong className="text-[var(--text)]">{confirming.badge_id}</strong>{" "}
+            {t("сразу перестанет открывать вход. PIN не меняется.")}
           </>
         )}
       </ConfirmDialog>
@@ -175,13 +183,14 @@ function Barcode({ value }: { value: string }) {
     });
   }, [value]);
 
-  return <svg ref={ref} className="badge-barcode" role="img" aria-label={`Штрих-код ${value}`} />;
+  return <svg ref={ref} className="badge-barcode" role="img" aria-label={t("Штрих-код {value}", { value })} />;
 }
 
 function roleLabel(role: string): string {
-  return ROLE_LABELS[role as Role] ?? role;
+  const key = ROLE_LABELS[role as Role];
+  return key ? t(key) : role;
 }
 
 function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Сервер недоступен";
+  return error instanceof ApiError ? error.message : t("Сервер недоступен");
 }

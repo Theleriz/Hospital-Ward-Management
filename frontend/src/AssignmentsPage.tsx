@@ -31,6 +31,7 @@ import {
   type NurseStatus,
   type WardAssignment,
 } from "./api";
+import { dateFormat, t, tData, tn, type MsgKey } from "./i18n";
 import { initials, Notice, ScreenSkeleton, StatCard } from "./ui";
 
 // "Назначения" is the first screen built with HeroUI (src/heroui.css); the other
@@ -41,13 +42,14 @@ type NoticeState = { kind: "ok" | "error"; text: string } | null;
 
 type Cell = "none" | "additional" | "primary";
 
-const STATUS: Record<NurseStatus, { label: string; color: "success" | "warning" | "default" }> = {
+// Labels are translation keys: shown with t()
+const STATUS: Record<NurseStatus, { label: MsgKey; color: "success" | "warning" | "default" }> = {
   Available: { label: "Свободна", color: "success" },
   Busy: { label: "Занята", color: "warning" },
   OffShift: { label: "Не на смене", color: "default" },
 };
 
-const ACTION_LABELS: Record<AssignmentAction, string> = {
+const ACTION_LABELS: Record<AssignmentAction, MsgKey> = {
   ASSIGN_PRIMARY: "Новая основная",
   ASSIGN_ADDITIONAL: "Добавлена дополнительная",
   REMOVE_ADDITIONAL: "Снята дополнительная",
@@ -61,18 +63,18 @@ const ACTION_COLORS: Record<AssignmentAction, "accent" | "success" | "danger" | 
   AUTO_ASSIGN_PRIMARY: "warning",
 };
 
-const TIME = new Intl.DateTimeFormat("ru-RU", {
+const TIME: Intl.DateTimeFormatOptions = {
   day: "2-digit",
   month: "2-digit",
   hour: "2-digit",
   minute: "2-digit",
   second: "2-digit",
-});
+};
 
 const ALL_WARDS = "all";
 
 function messageOf(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Сервер недоступен";
+  return error instanceof ApiError ? error.message : t("Сервер недоступен");
 }
 
 function cellOf(ward: WardAssignment, nurseId: string): Cell {
@@ -118,17 +120,20 @@ export default function AssignmentsPage() {
         const previous = ward.nurses.find((n) => n.is_primary);
         setNotice({
           kind: "ok",
-          text:
-            `${nurse.full_name} — основная медсестра палаты «${ward.ward_name}». ` +
-            (previous ? `${previous.full_name} осталась дополнительной. ` : "") +
-            "Новые оповещения палаты пойдут ей, уже созданные остаются у прежних медсестёр.",
+          text: [
+            t("{name} — основная медсестра палаты «{ward}».", { name: nurse.full_name, ward: tData(ward.ward_name) }),
+            previous ? t("{name} осталась дополнительной.", { name: previous.full_name }) : "",
+            t("Новые оповещения палаты пойдут ей, уже созданные остаются у прежних медсестёр."),
+          ]
+            .filter(Boolean)
+            .join(" "),
         });
       } else if (to === "additional") {
         await addWardNurse(ward.ward_id, nurse.nurse_id, why);
-        setNotice({ kind: "ok", text: `${nurse.full_name} добавлена в палату «${ward.ward_name}» дополнительной` });
+        setNotice({ kind: "ok", text: t("{name} добавлена в палату «{ward}» дополнительной", { name: nurse.full_name, ward: tData(ward.ward_name) }) });
       } else {
         await removeWardNurse(ward.ward_id, nurse.nurse_id, why);
-        setNotice({ kind: "ok", text: `${nurse.full_name} снята с палаты «${ward.ward_name}»` });
+        setNotice({ kind: "ok", text: t("{name} снята с палаты «{ward}»", { name: nurse.full_name, ward: tData(ward.ward_name) }) });
       }
       setReason("");
     } catch (error) {
@@ -142,15 +147,15 @@ export default function AssignmentsPage() {
   async function handedOver(result: HandoverResult) {
     setHandoverOpen(false);
     setBoard(result.board);
-    const names = (list: NurseOption[]) => list.map((n) => n.full_name).join(", ") || "никто";
+    const names = (list: NurseOption[]) => list.map((n) => n.full_name).join(", ") || t("никто");
     setNotice({
       kind: "ok",
-      text:
-        `Пересменка: заступили ${names(result.came_on)}; ушли со смены ${names(result.went_off)}. ` +
-        `Основная медсестра сменилась в ${result.wards_changed} палат(ах), ` +
-        `${result.alerts_moved} ожидающих оповещений передано новой смене.`,
+      text: t(
+        "Пересменка: заступили {came}; ушли со смены {went}. Основная медсестра сменилась в {wards} палат(ах), {alerts} ожидающих оповещений передано новой смене.",
+        { came: names(result.came_on), went: names(result.went_off), wards: result.wards_changed, alerts: result.alerts_moved },
+      ),
     });
-    toast.success("Смена передана", { description: `Заступили: ${names(result.came_on)}`, timeout: 4000 });
+    toast.success(t("Смена передана"), { description: t("Заступили: {names}", { names: names(result.came_on) }), timeout: 4000 });
     await reload();
   }
 
@@ -169,42 +174,41 @@ export default function AssignmentsPage() {
       {notice && <Notice kind={notice.kind}>{notice.text}</Notice>}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label="Палат" value={board.wards.length} />
-        <StatCard label="Медсестёр" value={board.nurses.length} />
-        <StatCard label="Назначений" value={assigned} />
+        <StatCard label={t("Палат")} value={board.wards.length} />
+        <StatCard label={t("Медсестёр")} value={board.nurses.length} />
+        <StatCard label={t("Назначений")} value={assigned} />
       </div>
 
       <Card>
         <Card.Header className="flex flex-row flex-wrap items-start justify-between gap-3">
           <div>
-            <Card.Title render={(props) => <h2 {...props} />}>Медсёстры и палаты</Card.Title>
+            <Card.Title render={(props) => <h2 {...props} />}>{t("Медсёстры и палаты")}</Card.Title>
             <Card.Description>
-              В каждой палате ровно одна основная медсестра: она получает оповещения палаты первой. Снять основную
-              нельзя — назначьте вместо неё другую, и прежняя останется дополнительной.
+              {t("В каждой палате ровно одна основная медсестра: она получает оповещения палаты первой. Снять основную нельзя — назначьте вместо неё другую, и прежняя останется дополнительной.")}
             </Card.Description>
           </div>
           <div className="flex items-center gap-3">
-            <Chip variant="soft">{board.wards.length} палат</Chip>
+            <Chip variant="soft">{tn("{n} палата|{n} палаты|{n} палат", board.wards.length)}</Chip>
             <Button onPress={() => setHandoverOpen(true)} isDisabled={saving !== null}>
-              Пересменка…
+              {t("Пересменка…")}
             </Button>
           </div>
         </Card.Header>
 
         <Card.Content className="flex flex-col gap-4">
           <TextField className="max-w-md" value={reason} onChange={setReason} maxLength={200}>
-            <Label>Причина изменения (необязательно, попадёт в журнал)</Label>
-            <Input placeholder="например, пересменка" />
+            <Label>{t("Причина изменения (необязательно, попадёт в журнал)")}</Label>
+            <Input placeholder={t("например, пересменка")} />
           </TextField>
 
           <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="bg-[var(--surface-2)] text-left text-xs uppercase tracking-wide text-[var(--muted)]">
-                  <th className="min-w-56 px-4 py-3 font-semibold">Медсестра</th>
+                  <th className="min-w-56 px-4 py-3 font-semibold">{t("Медсестра")}</th>
                   {board.wards.map((w) => (
                     <th key={w.ward_id} className="px-3 py-3 font-semibold">
-                      {w.ward_name}
+                      {tData(w.ward_name)}
                       <span className="block font-normal normal-case">№ {w.ward_id}</span>
                     </th>
                   ))}
@@ -225,10 +229,10 @@ export default function AssignmentsPage() {
                           <strong className="whitespace-nowrap text-[var(--text)]">{nurse.full_name}</strong>
                           <span className="text-xs text-[var(--muted)]">
                             {nurse.nurse_id}
-                            {nurse.role === "HeadNurse" ? " · старшая" : ""}
+                            {nurse.role === "HeadNurse" ? ` · ${t("старшая")}` : ""}
                           </span>
                           <Chip size="sm" variant="soft" color={STATUS[nurse.status].color} className="w-fit">
-                            {STATUS[nurse.status].label}
+                            {t(STATUS[nurse.status].label)}
                           </Chip>
                         </div>
                       </div>
@@ -317,17 +321,16 @@ function HandoverDialog({
   return (
     <Modal.Backdrop isOpen={isOpen} onOpenChange={(open) => !busy && onOpenChange(open)} className="backdrop-blur-sm">
       <Modal.Container size="md">
-        <Modal.Dialog aria-label="Пересменка">
+        <Modal.Dialog aria-label={t("Пересменка")}>
           <Modal.Header>
-            <Modal.Heading>Пересменка</Modal.Heading>
+            <Modal.Heading>{t("Пересменка")}</Modal.Heading>
             <p className="m-0 text-sm text-[var(--muted)]">
-              Отметьте, кто заступает. Каждая палата получит основную медсестру новой смены, ожидающие оповещения
-              уйдут к ней, остальные медсёстры уйдут со смены. Всё попадёт в журнал.
+              {t("Отметьте, кто заступает. Каждая палата получит основную медсестру новой смены, ожидающие оповещения уйдут к ней, остальные медсёстры уйдут со смены. Всё попадёт в журнал.")}
             </p>
           </Modal.Header>
           <Modal.Body className="flex flex-col gap-4">
             {error && <Notice kind="error">{error}</Notice>}
-            <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Кто заступает">
+            <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label={t("Кто заступает")}>
               {ward.map((n) => {
                 const on = incoming.has(n.nurse_id);
                 return (
@@ -347,16 +350,16 @@ function HandoverDialog({
                       <span className="flex min-w-0 flex-1 flex-col">
                         <strong className="text-[var(--text)]">{n.full_name}</strong>
                         <span className="text-xs text-[var(--muted)]">
-                          {n.nurse_id} · сейчас: {STATUS[n.status].label.toLowerCase()}
+                          {n.nurse_id} · {t("сейчас: {status}", { status: t(STATUS[n.status].label).toLowerCase() })}
                         </span>
                       </span>
                       {on ? (
                         <Chip size="sm" variant="soft" color="success">
-                          заступает
+                          {t("заступает")}
                         </Chip>
                       ) : n.status !== "OffShift" ? (
                         <Chip size="sm" variant="soft" color="warning">
-                          уйдёт
+                          {t("уйдёт")}
                         </Chip>
                       ) : null}
                     </label>
@@ -365,20 +368,20 @@ function HandoverDialog({
               })}
             </ul>
             <TextField value={reason} onChange={setReason} maxLength={200} isDisabled={busy}>
-              <Label>Причина (необязательно, попадёт в журнал)</Label>
-              <Input placeholder="Пересменка" />
+              <Label>{t("Причина (необязательно, попадёт в журнал)")}</Label>
+              <Input placeholder={t("Пересменка")} />
             </TextField>
             <p className="m-0 text-sm text-[var(--muted)]" aria-live="polite">
-              Заступают: {incoming.size} · уйдут со смены: {leaving.length}
+              {t("Заступают: {in} · уйдут со смены: {out}", { in: incoming.size, out: leaving.length })}
               {leaving.length > 0 && ` (${leaving.map((n) => n.full_name).join(", ")})`}
             </p>
           </Modal.Body>
           <Modal.Footer>
             <Button variant="secondary" isDisabled={busy} onPress={() => onOpenChange(false)}>
-              Отмена
+              {t("Отмена")}
             </Button>
             <Button isDisabled={busy || incoming.size === 0} onPress={() => void submit()}>
-              {busy ? "Передаём смену…" : "Передать смену"}
+              {busy ? t("Передаём смену…") : t("Передать смену")}
             </Button>
           </Modal.Footer>
         </Modal.Dialog>
@@ -393,22 +396,22 @@ function Legend() {
   return (
     <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--muted)]">
       <span className="flex items-center gap-2">
-        <span className="rounded-md bg-[var(--accent)] px-2 py-0.5 font-semibold text-white">Осн.</span>
-        основная: оповещения палаты идут ей первой
+        <span className="rounded-md bg-[var(--accent)] px-2 py-0.5 font-semibold text-white">{t("Осн.")}</span>
+        {t("основная: оповещения палаты идут ей первой")}
       </span>
       <span className="flex items-center gap-2">
-        <span className="rounded-md bg-[var(--accent-bg)] px-2 py-0.5 font-semibold text-[var(--accent)]">Доп.</span>
-        дополнительная: видит оповещения палаты
+        <span className="rounded-md bg-[var(--accent-bg)] px-2 py-0.5 font-semibold text-[var(--accent)]">{t("Доп.")}</span>
+        {t("дополнительная: видит оповещения палаты")}
       </span>
       <span className="flex items-center gap-2">
         <span className="rounded-md border border-[var(--border)] px-2 py-0.5">—</span>
-        не работает в палате
+        {t("не работает в палате")}
       </span>
     </div>
   );
 }
 
-const OPTIONS: { value: Cell; label: string; selected: string }[] = [
+const OPTIONS: { value: Cell; label: MsgKey | "—"; selected: string }[] = [
   {
     value: "none",
     label: "—",
@@ -445,8 +448,8 @@ function AssignmentCell({
   // Why an option cannot be chosen, or null when it can
   const blocked = (option: Cell): string | null => {
     if (option === current) return null;
-    if (current === "primary") return "Основную нельзя снять: назначьте другую основную";
-    if (offShift && option !== "none") return "Медсестра не на смене";
+    if (current === "primary") return t("Основную нельзя снять: назначьте другую основную");
+    if (offShift && option !== "none") return t("Медсестра не на смене");
     return null;
   };
 
@@ -454,7 +457,7 @@ function AssignmentCell({
     // aria-busy on a wrapper: ToggleButtonGroup passes only its own props to the DOM
     <div aria-busy={saving}>
       <ToggleButtonGroup
-        aria-label={`${nurse.full_name}, ${ward.ward_name}`}
+        aria-label={`${nurse.full_name}, ${tData(ward.ward_name)}`}
         selectionMode="single"
         disallowEmptySelection
         size="sm"
@@ -476,7 +479,7 @@ function AssignmentCell({
               className={`min-w-11 font-semibold ${o.selected}`}
             >
               {/* The title lives on the label: a disabled button gets no pointer events */}
-              <span title={reason ?? undefined}>{o.label}</span>
+              <span title={reason ?? undefined}>{o.label === "—" ? "—" : t(o.label)}</span>
             </ToggleButton>
           );
         })}
@@ -499,9 +502,9 @@ function AssignmentLog({
   return (
     <Card>
       <Card.Header className="flex flex-row flex-wrap items-center justify-between gap-3">
-        <Card.Title render={(props) => <h2 {...props} />}>Журнал назначений</Card.Title>
+        <Card.Title render={(props) => <h2 {...props} />}>{t("Журнал назначений")}</Card.Title>
         <Select
-          aria-label="Палата в журнале"
+          aria-label={t("Палата в журнале")}
           className="w-60"
           selectedKey={ward === null ? ALL_WARDS : String(ward)}
           onSelectionChange={(key) => onWard(key === ALL_WARDS || key === null ? null : Number(key))}
@@ -512,12 +515,12 @@ function AssignmentLog({
           </Select.Trigger>
           <Select.Popover>
             <ListBox>
-              <ListBox.Item id={ALL_WARDS} textValue="все палаты">
-                все палаты
+              <ListBox.Item id={ALL_WARDS} textValue={t("все палаты")}>
+                {t("все палаты")}
               </ListBox.Item>
               {wards.map((w) => (
-                <ListBox.Item key={w.ward_id} id={String(w.ward_id)} textValue={w.ward_name}>
-                  {w.ward_name}
+                <ListBox.Item key={w.ward_id} id={String(w.ward_id)} textValue={tData(w.ward_name)}>
+                  {tData(w.ward_name)}
                 </ListBox.Item>
               ))}
             </ListBox>
@@ -527,39 +530,39 @@ function AssignmentLog({
       <Card.Content>
         <Table>
           <Table.ScrollContainer>
-            <Table.Content aria-label="Журнал назначений">
+            <Table.Content aria-label={t("Журнал назначений")}>
               <Table.Header>
-                <Table.Column isRowHeader>Когда</Table.Column>
-                <Table.Column>Палата</Table.Column>
-                <Table.Column>Что</Table.Column>
-                <Table.Column>Медсестра</Table.Column>
-                <Table.Column>Кто изменил</Table.Column>
-                <Table.Column>Причина</Table.Column>
+                <Table.Column isRowHeader>{t("Когда")}</Table.Column>
+                <Table.Column>{t("Палата")}</Table.Column>
+                <Table.Column>{t("Что")}</Table.Column>
+                <Table.Column>{t("Медсестра")}</Table.Column>
+                <Table.Column>{t("Кто изменил")}</Table.Column>
+                <Table.Column>{t("Причина")}</Table.Column>
               </Table.Header>
               <Table.Body
                 renderEmptyState={() => (
-                  <p className="py-6 text-center text-sm text-[var(--muted)]">Изменений пока не было</p>
+                  <p className="py-6 text-center text-sm text-[var(--muted)]">{t("Изменений пока не было")}</p>
                 )}
               >
                 {entries.map((e) => (
                   <Table.Row key={e.log_id} id={e.log_id}>
                     <Table.Cell>
-                      <span className="tabular-nums">{TIME.format(new Date(e.changed_at))}</span>
+                      <span className="tabular-nums">{dateFormat(TIME).format(new Date(e.changed_at))}</span>
                     </Table.Cell>
-                    <Table.Cell>{e.ward_name}</Table.Cell>
+                    <Table.Cell>{tData(e.ward_name)}</Table.Cell>
                     <Table.Cell>
                       <div className="flex flex-col gap-1">
                         <Chip size="sm" variant="soft" color={ACTION_COLORS[e.action]} className="w-fit">
-                          {ACTION_LABELS[e.action]}
+                          {t(ACTION_LABELS[e.action])}
                         </Chip>
                         {e.previous_primary_nurse_id && e.action.endsWith("PRIMARY") && (
-                          <span className="text-xs text-[var(--muted)]">вместо {e.previous_primary_nurse_id}</span>
+                          <span className="text-xs text-[var(--muted)]">{t("вместо {id}", { id: e.previous_primary_nurse_id })}</span>
                         )}
                       </div>
                     </Table.Cell>
                     <Table.Cell>{e.nurse_name}</Table.Cell>
-                    <Table.Cell>{e.changed_by_name ?? "автоматически"}</Table.Cell>
-                    <Table.Cell>{e.reason ?? "—"}</Table.Cell>
+                    <Table.Cell>{e.changed_by_name ?? t("автоматически")}</Table.Cell>
+                    <Table.Cell>{tData(e.reason) ?? "—"}</Table.Cell>
                   </Table.Row>
                 ))}
               </Table.Body>

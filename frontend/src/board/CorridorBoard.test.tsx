@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BoardAlert, BoardSummary, BoardWard } from "./api";
+import { setLang } from "../i18n";
 import CorridorBoard from "./CorridorBoard";
 
 // --- Test data ---------------------------------------------------------------------------
@@ -278,5 +279,32 @@ describe("access", () => {
 
     expect(screen.getByRole("heading", { name: "Этот экран не допущен к табло" })).toBeTruthy();
     expect(screen.queryByRole("article")).toBeNull();
+  });
+});
+
+// --- Language --------------------------------------------------------------------------------
+
+describe("in English", () => {
+  afterEach(() => setLang("ru"));
+
+  it("shows the whole board without Russian text", async () => {
+    setLang("en");
+    await show(ICU_WITH_ALERTS);
+
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/[Ѐ-ӿ]/);
+    expect(within(tile("Emergency Overflow Ward")).getByText("5 beds free")).toBeTruthy();
+    expect(within(tile("ICU Unit A")).getByText("no beds")).toBeTruthy();
+    expect(text).toContain("waiting 1 h 02 min");
+    expect(document.title).toBe("MedBase · Ward board");
+  });
+
+  it("switches language from the board itself", async () => {
+    await show(ICU_WITH_ALERTS);
+
+    act(() => screen.getByRole("button", { name: "EN" }).click());
+
+    expect(screen.getByRole("heading", { name: "Ward board" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "EN" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
