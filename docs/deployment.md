@@ -80,6 +80,29 @@ docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build 
   сессии доходит (в DevTools → Application → Cookies у `medbase_session` стоит `Secure`).
 - Сканирование бейджа камерой открывается без предупреждений о сертификате.
 
+## Сервер за NAT (порты 80/443 снаружи недоступны)
+
+Если у сервера только внутренний адрес (например, сервер в сети университета), Let's Encrypt
+не выдаст сертификат, а Vercel не достучится до Caddy. Тогда backend выводится наружу через
+Cloudflare quick tunnel: [docker-compose.tunnel.yml](../docker-compose.tunnel.yml) добавляет
+контейнер `cloudflared`, который сам подключается к Cloudflare и получает адрес
+`https://<случайное-имя>.trycloudflare.com`. Caddy остаётся в цепочке (табло, заголовки), но
+слушает только HTTP внутри Docker-сети; на хосте не публикуется ни один порт.
+
+```bash
+# в .env, кроме MEDBASE_SESSION_SECRET:
+#   MEDBASE_BACKEND_HOST=:80
+docker compose -p medbase -f docker-compose.yml -f docker-compose.server.yml \
+  -f docker-compose.tunnel.yml up -d --build --wait
+docker logs medbase-tunnel 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' | tail -1
+```
+
+Этот адрес подставляется в `frontend/vercel.json` вместо `BACKEND_HOST`. Ограничения quick
+tunnel: аккаунт не нужен, но адрес меняется при каждом пересоздании контейнера `medbase-tunnel`
+(тогда обновить `vercel.json` и передеплоить Vercel), а гарантий доступности Cloudflare не даёт —
+вариант для показа и защиты. Для постоянного адреса нужен именованный туннель Cloudflare со
+своим доменом.
+
 ## Табло в коридоре
 
 Через интернет внутренних сетей нет, поэтому на сервере табло открывается только известному
