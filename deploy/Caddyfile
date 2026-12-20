@@ -1,0 +1,36 @@
+# Public entrance to the backend on the server (docs/deployment.md).
+# The staff app itself is served by Vercel, which forwards /api/* here.
+# Caddy gets and renews the HTTPS certificate for MEDBASE_BACKEND_HOST by itself
+# (ports 80 and 443 must be open).
+
+{$MEDBASE_BACKEND_HOST} {
+	# Corridor board: no login. The backend decides by address or screen token
+	# (decisions.md, record 15); the real address is set here and cannot be forged,
+	# and a staff session cookie never travels with it.
+	handle /api/board/* {
+		@notget not method GET
+		respond @notget 405
+		reverse_proxy backend:8000 {
+			header_up X-Real-IP {remote_host}
+			header_up -Cookie
+		}
+	}
+
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			# Overwrite whatever the client sent
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Nothing else of the server is public
+	handle {
+		respond 404
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+}

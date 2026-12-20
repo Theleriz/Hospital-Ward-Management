@@ -1,0 +1,30 @@
+# Server behind NAT (no public ports 80/443): the backend is published through a
+# Cloudflare quick tunnel instead of Caddy's own HTTPS (docs/deployment.md, "Сервер за NAT").
+# Use on top of the server file, with MEDBASE_BACKEND_HOST=:80 in .env:
+#   docker compose -p medbase -f docker-compose.yml -f docker-compose.server.yml \
+#     -f docker-compose.tunnel.yml up -d --build --wait
+# The tunnel prints its https://<random>.trycloudflare.com address in its log:
+#   docker logs medbase-tunnel 2>&1 | grep -o 'https://[a-z0-9-]*\.trycloudflare\.com'
+# The address changes every time the tunnel container is recreated; update
+# frontend/vercel.json then.
+services:
+  # Nothing is published on the host: the host may already use 8000/8080/80,
+  # and the only way in is the tunnel.
+  db:
+    ports: !reset []
+
+  backend:
+    ports: !reset []
+
+  caddy:
+    # Plain HTTP inside the Docker network; TLS ends at Cloudflare.
+    # The site address comes from MEDBASE_BACKEND_HOST (set it to :80 in .env).
+    ports: !reset []
+
+  tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    container_name: medbase-tunnel
+    command: tunnel --no-autoupdate --url http://caddy:80
+    depends_on:
+      - caddy
+    restart: unless-stopped
