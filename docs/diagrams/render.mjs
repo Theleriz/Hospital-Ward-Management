@@ -12,7 +12,7 @@ if (!directory || !plantumlJar) {
 const require = createRequire(import.meta.url);
 const mermaidScript = join(dirname(require.resolve('mermaid/package.json')), 'dist/mermaid.min.js');
 const diagramDirectory = resolve(directory);
-const mermaidNames = ['system-architecture', 'security-boundaries'];
+const mermaidNames = ['system-architecture', 'security-boundaries', 'er-diagram'];
 const umlNames = ['use-case'];
 const java = ['-Djava.awt.headless=true', '-jar', resolve(plantumlJar)];
 const umlSources = umlNames.map(name => name + '.puml');

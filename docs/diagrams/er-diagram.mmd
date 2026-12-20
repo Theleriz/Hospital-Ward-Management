@@ -1,0 +1,102 @@
+erDiagram
+    Patient ||--o{ Admission : "is admitted"
+    Ward ||--o{ Admission : "holds"
+    Ward ||--o{ NurseAssignment : "is staffed by"
+    Nurse ||--o{ NurseAssignment : "works in"
+    Ward ||--o{ NurseAssignmentLog : "assignment history"
+    Nurse ||--o{ NurseAssignmentLog : "assigned or changed by"
+    Ward ||--o{ WardAlert : "raises"
+    Patient |o--o{ WardAlert : "is about"
+    Nurse |o--o{ WardAlert : "assigned / escalated / acknowledged"
+    WardAlert ||--o{ AlertEvent : "has events"
+    Nurse |o--o{ AlertEvent : "acts in"
+    Patient ||--o{ StaffReviewRequest : "needs review"
+    StaffAccount |o--o{ StaffReviewRequest : "reviews (doctor)"
+    StaffAccount ||--o{ DoctorPatientAssignment : "doctor"
+    Patient ||--o{ DoctorPatientAssignment : "assigned to"
+
+    Patient {
+        int PatientID PK
+        varchar FullName
+        date DOB
+        varchar Phone UK
+        varchar Gender
+    }
+    Ward {
+        int WardID PK
+        varchar WardName
+        int FloorNum
+        int Capacity
+        varchar WardType
+    }
+    Admission {
+        int AdmissionID PK
+        int PatientID FK
+        int WardID FK
+        date AdmitDate
+        date DischargeDate
+        varchar Status
+    }
+    Nurse {
+        varchar NurseID PK
+        varchar FullName
+        varchar BadgeID UK
+        text PinHash "bcrypt"
+        varchar Role
+        varchar Status
+    }
+    NurseAssignment {
+        varchar NurseID PK,FK
+        int WardID PK,FK
+        boolean IsPrimary
+    }
+    NurseAssignmentLog {
+        bigint LogID PK
+        int WardID FK
+        varchar NurseID FK
+        varchar PreviousPrimaryNurseID FK
+        varchar ChangedByNurseID FK
+        varchar Action
+        timestamptz ChangedAt
+    }
+    WardAlert {
+        varchar AlertID PK
+        int WardID FK
+        int PatientID FK
+        varchar AssignedNurseID FK
+        varchar EscalatedToNurseID FK
+        varchar AcknowledgedByNurseID FK
+        varchar Source
+        varchar Priority
+        varchar Status
+        int RepeatCount
+        timestamptz CreatedAt
+    }
+    AlertEvent {
+        bigint EventID PK
+        varchar AlertID FK
+        varchar NurseID FK
+        varchar EventType
+        timestamptz OccurredAt
+    }
+    StaffAccount {
+        varchar AccountID PK
+        varchar FullName
+        varchar BadgeID UK
+        text PinHash "bcrypt"
+        varchar Role
+        boolean IsActive
+    }
+    StaffReviewRequest {
+        bigint RequestID PK
+        int PatientID FK
+        varchar ReviewedBy FK
+        text Reason
+        varchar Status
+        timestamptz CreatedAt
+    }
+    DoctorPatientAssignment {
+        varchar DoctorAccountID PK,FK
+        int PatientID PK,FK
+        timestamptz AssignedAt
+    }

@@ -13,6 +13,7 @@ Implementation baseline: [`origin/main` at `dc7950601acccabc522122733c7c948f3db5
 | 1. System Architecture | [Mermaid](system-architecture.mmd) | [997.9 × 1224.5](system-architecture.svg) | [2994 × 3675 px](system-architecture.png) | Architecture section, 16–17 cm wide |
 | 2. UML Use Cases | [PlantUML](use-case.puml) | [764 × 1336](use-case.svg) | [2292 × 4008 px](use-case.png) | Requirements section, full portrait page, about 14 cm wide |
 | 3. Security and Trust Boundaries | [Mermaid](security-boundaries.mmd) | [1239.7 × 1779.8](security-boundaries.svg) | [3720 × 5340 px](security-boundaries.png) | Security section, full portrait page, 15–16 cm wide |
+| 4. ER Diagram | [Mermaid](er-diagram.mmd) | [2998.1 × 1232.8](er-diagram.svg) | [5998 × 2466 px](er-diagram.png) | Analysis and design section, full width (landscape figure) |
 
 Use the SVGs for GitHub and vector-capable PDF workflows. Use the PNGs in Word with the aspect ratio locked. At the recommended widths, each PNG supplies about 416 pixels per inch or more.
 
@@ -95,9 +96,9 @@ The rationale column identifies inferences where the recorded decisions do not e
 
 [Recorded technology decisions](../decisions.md)
 
-## ER diagram status
+## ER diagram
 
-The group report still needs a dedicated ER diagram. The repository has the [schema](../../db/01_schema.sql) and [data dictionary](../data-dictionary.md). The verified baseline contains no standalone or embedded ER diagram. ER model ownership stays with Nurali (Data & Database). [Project plan](../project-plan.md)
+[`er-diagram.png`](er-diagram.png) shows the 11 tables of [db/01_schema.sql](../../db/01_schema.sql): `Patient`, `Ward`, `Admission`, `Nurse`, `NurseAssignment`, `NurseAssignmentLog`, `WardAlert`, `AlertEvent`, `StaffAccount`, `StaffReviewRequest` and `DoctorPatientAssignment`, with primary keys (PK), foreign keys (FK), unique keys (UK) and the key columns. The many-to-many links are `NurseAssignment` (nurse ↔ ward) and `DoctorPatientAssignment` (doctor ↔ patient). Column meanings and constraints are in the [data dictionary](../data-dictionary.md). The group report links to this file.
 
 ## Regenerate the exports
 
